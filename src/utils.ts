@@ -92,7 +92,12 @@ export function getElementTypesOptions(items: CanvasElementItem[], current: stri
   return selectables;
 }
 
-export function onAddItem(sel: SelectableValue<string>, rootLayer: FrameState | undefined, anchorPoint?: AnchorPoint) {
+export function onAddItem(
+  sel: SelectableValue<string>,
+  rootLayer: FrameState | undefined,
+  anchorPoint?: AnchorPoint,
+  initialOptions?: Partial<CanvasElementOptions>
+) {
   const newItem = canvasElementRegistry.getIfExists(sel.value) ?? notFoundItem;
   const newElementOptions: CanvasElementOptions = {
     ...newItem.getNewOptions(),
@@ -106,6 +111,14 @@ export function onAddItem(sel: SelectableValue<string>, rootLayer: FrameState | 
 
   if (newItem.defaultSize) {
     newElementOptions.placement = { ...newElementOptions.placement, ...newItem.defaultSize };
+  }
+
+  if (initialOptions?.config) {
+    newElementOptions.config = { ...newElementOptions.config, ...initialOptions.config };
+  }
+
+  if (initialOptions?.placement) {
+    newElementOptions.placement = { ...newElementOptions.placement, ...initialOptions.placement };
   }
 
   if (rootLayer) {

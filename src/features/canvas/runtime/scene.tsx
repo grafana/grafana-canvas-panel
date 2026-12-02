@@ -35,10 +35,12 @@ import { Connections2 } from '../../../components/connections/Connections2';
 import { isPanZoomEnabled } from '../../../featureFlags';
 import { type Options } from '../../../panelcfg.gen';
 import { type AnchorPoint, type CanvasTooltipPayload } from '../../../types';
+import { onAddItem } from '../../../utils';
 
 import { type CanvasPanel } from '../../../CanvasPanel';
 import { isInfinityActionWithAuth } from '../../actions/utils';
 
+import { getSvgImportOptions, isSvgFile, SVG_ELEMENT_TYPE } from '../elements/svg/importSvg';
 import { type CanvasFrameOptions } from '../frame';
 import { DEFAULT_CANVAS_ELEMENT_CONFIG } from '../registry';
 
@@ -364,6 +366,53 @@ export class Scene {
     }
   };
 
+  onFileDragOver = (event: React.DragEvent) => {
+    if (this.isEditingEnabled && event.dataTransfer.types.includes('Files')) {
+      event.preventDefault();
+      event.dataTransfer.dropEffect = 'copy';
+    }
+  };
+
+  onFileDrop = async (event: React.DragEvent) => {
+    const file = Array.from(event.dataTransfer.files).find(isSvgFile);
+    if (!this.isEditingEnabled || !file) {
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+
+    const anchor = this.toScenePoint(event.clientX, event.clientY);
+    const options = getSvgImportOptions(await file.text());
+    if (!options) {
+      (getAppEvents() as unknown as LegacyEmitter).emit(AppEvents.alertError, [`${file.name} is not a valid SVG`]);
+      return;
+    }
+
+    const { width = 0, height = 0 } = options.placement ?? {};
+    onAddItem(
+      { value: SVG_ELEMENT_TYPE },
+      this.root,
+      {
+        x: Math.max(0, anchor.x - width / 2),
+        y: Math.max(0, anchor.y - height / 2),
+      },
+      options
+    );
+  };
+
+  private toScenePoint(clientX: number, clientY: number): AnchorPoint {
+    if (this.div) {
+      const rect = this.div.getBoundingClientRect();
+      return { x: (clientX - rect.left) / this.scale, y: (clientY - rect.top) / this.scale };
+    }
+    if (this.viewportDiv) {
+      const rect = this.viewportDiv.getBoundingClientRect();
+      const zoom = this.infiniteViewer?.getZoom() ?? 1;
+      return { x: (clientX - rect.left) / zoom, y: (clientY - rect.top) / zoom };
+    }
+    return { x: 0, y: 0 };
+  }
+
   fitContent = (scene: Scene, zoomToContent: boolean) => {
     const { root, viewerDiv, infiniteViewer } = scene;
     if (zoomToContent && root.div && infiniteViewer && viewerDiv) {
@@ -412,7 +461,14 @@ export class Scene {
     );
 
     return isPanZoomEnabled() ? (
-      <div className={this.styles.viewer} ref={this.setViewerRef} key={this.revId} data-testid="canvas-scene-wrapper">
+      <div
+        className={this.styles.viewer}
+        ref={this.setViewerRef}
+        key={this.revId}
+        data-testid="canvas-scene-wrapper"
+        onDragOver={this.onFileDragOver}
+        onDrop={this.onFileDrop}
+      >
         <div
           className={this.styles.viewport}
           ref={this.setViewportRef}
@@ -429,6 +485,8 @@ export class Scene {
         style={this.style}
         ref={this.setRef}
         data-testid="canvas-scene"
+        onDragOver={this.onFileDragOver}
+        onDrop={this.onFileDrop}
       >
         {sceneDiv}
       </div>

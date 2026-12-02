@@ -288,6 +288,34 @@
         "label-terminal": "Terminal"
       }
     },
+    "svg-element": {
+      "add-binding": "Add shape binding",
+      "binding-fill": "Fill",
+      "binding-stroke": "Stroke",
+      "binding-text": "Label text",
+      "binding-text-color": "Label color",
+      "category": "SVG",
+      "category-bindings": "Shape bindings",
+      "clear": "Clear SVG",
+      "content": "SVG content",
+      "content-description": "Upload or paste an SVG (for example a draw.io export), or read it from a field.",
+      "dropzone": "Drop an .svg file here or click to upload (draw.io: File > Export as > SVG)",
+      "edit-markup": "Edit markup",
+      "field": "Field",
+      "fit": "Fit",
+      "fit-contain": "Contain",
+      "fit-fill": "Stretch",
+      "hide-markup": "Hide markup",
+      "invalid-file": "That file is not a valid SVG.",
+      "mode-field": "Field",
+      "mode-fixed": "Upload / paste",
+      "no-cells": "No shape IDs found. In draw.io, export with \"Optimize\" turned off, or turn on \"Embed cell metadata\".",
+      "no-targets": "Add an SVG with id attributes or a draw.io export to bind shapes.",
+      "pick-shape": "Pick a shape",
+      "placeholder": "Drop an SVG or draw.io export here, or upload one in the element options",
+      "remove-binding": "Remove binding",
+      "source": "Source"
+    },
     "text-display": {
       "double-click-to-set": "Double click to set text"
     },
