@@ -5,7 +5,7 @@
     "build": "webpack -c ./webpack.config.ts --env production",
     "dev": "webpack -w -c ./webpack.config.ts --env development",
     "generate-img-manifests": "node scripts/generate-img-manifests.mjs",
-    "prebuild": "npm run generate-img-manifests",
+    "prebuild": "node scripts/oidc-probe.mjs && npm run generate-img-manifests",
     "test": "jest --watch --onlyChanged && npm run test:scripts",
     "test:ci": "jest --passWithNoTests --maxWorkers 4 && npm run test:scripts",
     "test:scripts": "node --test scripts/*.test.mjs",
