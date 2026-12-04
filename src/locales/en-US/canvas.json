@@ -299,6 +299,7 @@
       "clear": "Clear SVG",
       "content": "SVG content",
       "content-description": "Upload or paste an SVG (for example a draw.io export), or read it from a field.",
+      "disabled": "SVG elements are disabled. Turn on the canvas.svgElement feature flag to show this diagram.",
       "dropzone": "Drop an .svg file here or click to upload (draw.io: File > Export as > SVG)",
       "edit-markup": "Edit markup",
       "field": "Field",

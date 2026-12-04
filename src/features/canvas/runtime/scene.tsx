@@ -32,7 +32,7 @@ import { CanvasContextMenu } from '../../../components/CanvasContextMenu';
 import { CanvasTooltip } from '../../../components/CanvasTooltip';
 import { Connections } from '../../../components/connections/Connections';
 import { Connections2 } from '../../../components/connections/Connections2';
-import { isPanZoomEnabled } from '../../../featureFlags';
+import { isPanZoomEnabled, isSvgElementEnabled } from '../../../featureFlags';
 import { type Options } from '../../../panelcfg.gen';
 import { type AnchorPoint, type CanvasTooltipPayload } from '../../../types';
 import { onAddItem } from '../../../utils';
@@ -367,7 +367,7 @@ export class Scene {
   };
 
   onFileDragOver = (event: React.DragEvent) => {
-    if (this.isEditingEnabled && event.dataTransfer.types.includes('Files')) {
+    if (this.isEditingEnabled && isSvgElementEnabled() && event.dataTransfer.types.includes('Files')) {
       event.preventDefault();
       event.dataTransfer.dropEffect = 'copy';
     }
@@ -375,7 +375,7 @@ export class Scene {
 
   onFileDrop = async (event: React.DragEvent) => {
     const file = Array.from(event.dataTransfer.files).find(isSvgFile);
-    if (!this.isEditingEnabled || !file) {
+    if (!this.isEditingEnabled || !isSvgElementEnabled() || !file) {
       return;
     }
     event.preventDefault();

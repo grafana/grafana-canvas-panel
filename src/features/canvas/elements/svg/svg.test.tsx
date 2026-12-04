@@ -10,6 +10,12 @@ jest.mock('@grafana/runtime', () => ({
   config: { theme2: createTheme(), panels: {}, featureToggles: {} },
 }));
 
+const mockIsSvgElementEnabled = jest.fn(() => true);
+jest.mock('../../../../featureFlags', () => ({
+  ...jest.requireActual('../../../../featureFlags'),
+  isSvgElementEnabled: () => mockIsSvgElementEnabled(),
+}));
+
 import { SvgFit } from './sanitize';
 import { type SvgData, svgItem } from './svg';
 
@@ -26,6 +32,19 @@ const checkoutLabel = (container: HTMLElement) =>
   container.querySelector('[data-cell-id="checkout"] foreignObject')?.textContent;
 
 describe('SvgDisplay', () => {
+  beforeEach(() => {
+    mockIsSvgElementEnabled.mockReturnValue(true);
+  });
+
+  it('does not render saved SVG content when the feature flag is off', () => {
+    mockIsSvgElementEnabled.mockReturnValue(false);
+
+    const { container, getByText } = render(<SvgDisplay config={{}} data={data} />);
+
+    expect(getByText(/SVG elements are disabled/)).toBeInTheDocument();
+    expect(container.querySelector('svg')).toBeNull();
+  });
+
   it('shows a placeholder until SVG content is provided', () => {
     const { container, getByText } = render(
       <SvgDisplay config={{}} data={{ content: '', fit: SvgFit.Contain, bindings: [] }} />

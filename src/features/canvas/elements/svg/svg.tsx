@@ -6,6 +6,7 @@ import { type GrafanaTheme2 } from '@grafana/data';
 import { t } from '@grafana/i18n';
 import { type ColorDimensionConfig, type TextDimensionConfig, TextDimensionMode } from '@grafana/schema';
 import { usePanelContext, useStyles2, useTheme2 } from '@grafana/ui';
+import { isSvgElementEnabled } from '../../../../featureFlags';
 import { type DimensionContext } from '../../../dimensions/context';
 
 import { type CanvasElementItem, type CanvasElementOptions, type CanvasElementProps } from '../../element';
@@ -48,9 +49,13 @@ function SvgDisplay({ data }: CanvasElementProps<SvgConfig, SvgData>) {
   const containerRef = useRef<HTMLDivElement>(null);
 
   const scopeId = `svg${useId().replace(/[^\w-]/g, '')}`;
+  const enabled = isSvgElementEnabled();
   const content = data?.content ?? '';
   const fit = data?.fit ?? SvgFit.Contain;
-  const markup = useMemo(() => prepareSvgMarkup(content, scopeId, fit), [content, scopeId, fit]);
+  const markup = useMemo(
+    () => (enabled ? prepareSvgMarkup(content, scopeId, fit) : ''),
+    [enabled, content, scopeId, fit]
+  );
   // React compares this prop by reference; a new object on every render would reset the SVG and
   // drop the binding changes applied below.
   const innerHtml = useMemo(() => ({ __html: markup }), [markup]);
@@ -62,6 +67,17 @@ function SvgDisplay({ data }: CanvasElementProps<SvgConfig, SvgData>) {
     }
     return applySvgBindings(containerRef.current, bindings, scopeId);
   }, [markup, bindings, scopeId]);
+
+  if (!enabled) {
+    return (
+      <div className={styles.placeholder}>
+        {t(
+          'canvas.svg-element.disabled',
+          'SVG elements are disabled. Turn on the canvas.svgElement feature flag to show this diagram.'
+        )}
+      </div>
+    );
+  }
 
   if (!markup) {
     return (
@@ -123,6 +139,8 @@ export const svgItem: CanvasElementItem<SvgConfig, SvgData> = {
 
   display: SvgDisplay,
 
+  isEnabled: isSvgElementEnabled,
+
   defaultSize: {
     width: 240,
     height: 160,
@@ -171,6 +189,9 @@ export const svgItem: CanvasElementItem<SvgConfig, SvgData> = {
   },
 
   registerOptionsUI: (builder, context) => {
+    if (!isSvgElementEnabled()) {
+      return;
+    }
     const category = [t('canvas.svg-element.category', 'SVG')];
     const settings: SvgEditorSettings = { element: (context as { element?: ElementState }).element };
 

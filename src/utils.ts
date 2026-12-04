@@ -69,6 +69,10 @@ export function getElementTypesOptions(items: CanvasElementItem[], current: stri
   const alpha: Array<SelectableValue<string>> = [];
 
   for (const item of items) {
+    // Keep a disabled type listed when it is the current one so the picker can still show it.
+    if (item.isEnabled && !item.isEnabled() && item.id !== current) {
+      continue;
+    }
     const option: SelectableValue<string> = { label: item.name, value: item.id, description: item.description };
     if (item.state === PluginState.alpha) {
       if (!Boolean(config?.panels?.debug?.state === PluginState.alpha)) {
