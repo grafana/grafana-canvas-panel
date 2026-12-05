@@ -1,6 +1,13 @@
 import { InMemoryProvider, OpenFeature } from '@openfeature/web-sdk';
 
-import { initFeatureFlags, isPanZoomEnabled, OPEN_FEATURE_DOMAIN, PAN_ZOOM_FLAG } from './featureFlags';
+import {
+  initFeatureFlags,
+  isPanZoomEnabled,
+  isSvgElementEnabled,
+  OPEN_FEATURE_DOMAIN,
+  PAN_ZOOM_FLAG,
+  SVG_ELEMENT_FLAG,
+} from './featureFlags';
 
 // The real providers proxy Grafana's OFREP provider, which needs fetch.
 jest.mock('@grafana/runtime', () => {
@@ -41,5 +48,17 @@ describe('featureFlags', () => {
   it.each([true, false])('returns the flag value from the domain provider (%s)', async (enabled) => {
     await OpenFeature.setProviderAndWait(OPEN_FEATURE_DOMAIN, panZoomProvider(enabled));
     expect(isPanZoomEnabled()).toBe(enabled);
+  });
+
+  it('keeps the SVG element off unless its flag is set', async () => {
+    expect(isSvgElementEnabled()).toBe(false);
+
+    await OpenFeature.setProviderAndWait(
+      OPEN_FEATURE_DOMAIN,
+      new InMemoryProvider({
+        [SVG_ELEMENT_FLAG]: { variants: { on: true, off: false }, defaultVariant: 'on', disabled: false },
+      })
+    );
+    expect(isSvgElementEnabled()).toBe(true);
   });
 });

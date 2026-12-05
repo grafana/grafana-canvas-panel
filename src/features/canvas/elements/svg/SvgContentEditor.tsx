@@ -1,0 +1,252 @@
+import * as React from 'react';
+import { css } from '@emotion/css';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+
+import {
+  type FieldNamePickerConfigSettings,
+  type GrafanaTheme2,
+  type StandardEditorProps,
+  type StandardEditorsRegistryItem,
+} from '@grafana/data';
+import { t } from '@grafana/i18n';
+import { type TextDimensionConfig, TextDimensionMode } from '@grafana/schema';
+import {
+  Alert,
+  Button,
+  CodeEditor,
+  FileDropzone,
+  InlineField,
+  InlineFieldRow,
+  type Monaco,
+  type MonacoEditor,
+  type monacoTypes,
+  RadioButtonGroup,
+  Stack,
+  Text,
+  useStyles2,
+} from '@grafana/ui';
+import { FieldNamePicker } from '../../../../core/MatchersUI/FieldNamePicker';
+
+import { getBindingStatus, getProcessedFrames } from './bindingStatus';
+import { prepareSvgImport, resizeElementToSvg } from './importSvg';
+import { buildMarkupDecorations } from './markupDecorations';
+import { getSvgInfo, type SvgInfo } from './sanitize';
+import { type SvgBindingConfig, type SvgEditorSettings } from './svg';
+import {
+  checkSvgSize,
+  describeFileTooLarge,
+  describeSizeProblem,
+  formatBytes,
+  SVG_MAX_FILE_BYTES,
+  type SvgSizeReport,
+} from './svgSize';
+
+const dummyFieldSettings = {
+  settings: {},
+} as StandardEditorsRegistryItem<string, FieldNamePickerConfigSettings>;
+
+const LABEL_WIDTH = 9;
+
+type Props = StandardEditorProps<TextDimensionConfig | undefined, SvgEditorSettings>;
+
+export function SvgContentEditor({ value, onChange, context, item }: Props) {
+  const styles = useStyles2(getStyles);
+  const [error, setError] = useState<string>();
+  const [showMarkup, setShowMarkup] = useState(false);
+
+  const mode = value?.mode ?? TextDimensionMode.Fixed;
+  const fixed = value?.fixed ?? '';
+  const info = getSvgInfo(fixed);
+
+  const bindings = item.settings?.element?.options.config?.bindings ?? [];
+  const frames = getProcessedFrames(item.settings?.element) ?? context.data;
+  const statuses = bindings.map((binding: SvgBindingConfig) => getBindingStatus(binding, frames, info.targets));
+  const monacoRef = useRef<{
+    editor: MonacoEditor;
+    monaco: Monaco;
+    decorations: monacoTypes.editor.IEditorDecorationsCollection;
+  }>(undefined);
+
+  // Runs after every render so the hovers show the latest query values.
+  useEffect(() => {
+    const current = monacoRef.current;
+    if (current) {
+      current.decorations.set(
+        buildMarkupDecorations(current.editor, current.monaco, info.targets, statuses, {
+          bound: styles.boundId,
+          problem: styles.problemId,
+          shape: styles.shapeId,
+        })
+      );
+    }
+  });
+
+  const size = useMemo(() => checkSvgSize(fixed), [fixed]);
+
+  const onFileLoad = useCallback(
+    (raw: string | ArrayBuffer | null) => {
+      const result = prepareSvgImport(typeof raw === 'string' ? raw : '');
+      if (!result.ok) {
+        setError(result.error);
+        return;
+      }
+      setError(undefined);
+      resizeElementToSvg(item.settings?.element, result.content);
+      onChange({ ...value, mode: TextDimensionMode.Fixed, fixed: result.content });
+    },
+    [item.settings?.element, onChange, value]
+  );
+
+  const onFileRejected = useCallback((rejections: Array<{ file: File }>) => {
+    const file = rejections[0]?.file;
+    setError(
+      file && file.size > SVG_MAX_FILE_BYTES
+        ? describeFileTooLarge(file.size)
+        : t('canvas.svg-element.invalid-file', 'That file is not a valid SVG.')
+    );
+  }, []);
+
+  const onMarkupBlur = (next: string) => {
+    if (next === fixed) {
+      return;
+    }
+    const nextSize = checkSvgSize(next);
+    if (nextSize.level === 'blocked') {
+      setError(describeSizeProblem(nextSize));
+      return;
+    }
+    setError(undefined);
+    onChange({ ...value, mode: TextDimensionMode.Fixed, fixed: next });
+  };
+
+  const modeOptions = [
+    { label: t('canvas.svg-element.mode-fixed', 'Upload / paste'), value: TextDimensionMode.Fixed },
+    { label: t('canvas.svg-element.mode-field', 'Field'), value: TextDimensionMode.Field },
+  ];
+
+  return (
+    <Stack direction="column" gap={1}>
+      <InlineFieldRow>
+        <InlineField label={t('canvas.svg-element.source', 'Source')} labelWidth={LABEL_WIDTH} grow>
+          <RadioButtonGroup
+            value={mode}
+            options={modeOptions}
+            onChange={(next) => onChange({ ...value, fixed, mode: next })}
+            fullWidth
+          />
+        </InlineField>
+      </InlineFieldRow>
+
+      {mode === TextDimensionMode.Field && (
+        <InlineFieldRow>
+          <InlineField label={t('canvas.svg-element.field', 'Field')} labelWidth={LABEL_WIDTH} grow>
+            <FieldNamePicker
+              context={context}
+              value={value?.field ?? ''}
+              onChange={(field) => onChange({ ...value, mode, fixed, field })}
+              item={dummyFieldSettings}
+            />
+          </InlineField>
+        </InlineFieldRow>
+      )}
+
+      {mode === TextDimensionMode.Fixed && (
+        <>
+          <FileDropzone
+            readAs="readAsText"
+            onLoad={onFileLoad}
+            options={{
+              accept: { 'image/svg+xml': ['.svg'] },
+              multiple: false,
+              maxSize: SVG_MAX_FILE_BYTES,
+              onDropRejected: onFileRejected,
+            }}
+            fileListRenderer={() => null}
+          >
+            <div className={styles.dropzone}>
+              <Text variant="bodySmall" color="secondary">
+                {t(
+                  'canvas.svg-element.dropzone',
+                  'Drop an .svg file here or click to upload (draw.io: File > Export as > SVG)'
+                )}
+              </Text>
+            </div>
+          </FileDropzone>
+
+          {error && <Alert severity="error" title={error} />}
+          {fixed && size.level !== 'ok' && (
+            <Alert severity={size.level === 'blocked' ? 'error' : 'warning'} title={describeSizeProblem(size)} />
+          )}
+
+          {fixed && (
+            <Stack direction="row" alignItems="center" justifyContent="space-between">
+              <Text variant="bodySmall" color={size.level === 'ok' ? 'secondary' : 'warning'}>
+                {describeSvg(info, size)}
+              </Text>
+              <Stack direction="row" gap={0.5}>
+                <Button size="sm" variant="secondary" fill="text" onClick={() => setShowMarkup(!showMarkup)}>
+                  {showMarkup
+                    ? t('canvas.svg-element.hide-markup', 'Hide markup')
+                    : t('canvas.svg-element.edit-markup', 'Edit markup')}
+                </Button>
+                <Button
+                  size="sm"
+                  variant="destructive"
+                  fill="text"
+                  icon="trash-alt"
+                  aria-label={t('canvas.svg-element.clear', 'Clear SVG')}
+                  onClick={() => onChange({ ...value, mode: TextDimensionMode.Fixed, fixed: '' })}
+                />
+              </Stack>
+            </Stack>
+          )}
+
+          {(showMarkup || !fixed) && (
+            <CodeEditor
+              value={fixed}
+              language="xml"
+              height="200px"
+              onBlur={onMarkupBlur}
+              onEditorDidMount={(editor, monaco) => {
+                monacoRef.current = { editor, monaco, decorations: editor.createDecorationsCollection() };
+              }}
+              onEditorWillUnmount={() => {
+                monacoRef.current = undefined;
+              }}
+              monacoOptions={{
+                minimap: { enabled: false },
+                wordWrap: 'on',
+                scrollBeyondLastLine: false,
+                folding: false,
+              }}
+            />
+          )}
+        </>
+      )}
+    </Stack>
+  );
+}
+
+function describeSvg(info: SvgInfo, size: SvgSizeReport): string {
+  const kind = info.isDrawio ? 'draw.io diagram' : 'SVG';
+  const dimensions = info.width && info.height ? ` · ${Math.round(info.width)}×${Math.round(info.height)}` : '';
+  return `${kind} · ${info.targets.length} bindable shapes${dimensions} · ${formatBytes(size.bytes)}`;
+}
+
+const getStyles = (theme: GrafanaTheme2) => ({
+  dropzone: css({
+    padding: theme.spacing(1.5),
+    textAlign: 'center',
+  }),
+  boundId: css({
+    background: theme.colors.primary.transparent,
+    borderBottom: `1px solid ${theme.colors.primary.main}`,
+  }),
+  problemId: css({
+    background: theme.colors.warning.transparent,
+    borderBottom: `1px solid ${theme.colors.warning.main}`,
+  }),
+  shapeId: css({
+    borderBottom: `1px dotted ${theme.colors.text.secondary}`,
+  }),
+});

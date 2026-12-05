@@ -69,6 +69,10 @@ export function getElementTypesOptions(items: CanvasElementItem[], current: stri
   const alpha: Array<SelectableValue<string>> = [];
 
   for (const item of items) {
+    // Keep a disabled type listed when it is the current one so the picker can still show it.
+    if (item.isEnabled && !item.isEnabled() && item.id !== current) {
+      continue;
+    }
     const option: SelectableValue<string> = { label: item.name, value: item.id, description: item.description };
     if (item.state === PluginState.alpha) {
       if (!Boolean(config?.panels?.debug?.state === PluginState.alpha)) {
@@ -92,7 +96,12 @@ export function getElementTypesOptions(items: CanvasElementItem[], current: stri
   return selectables;
 }
 
-export function onAddItem(sel: SelectableValue<string>, rootLayer: FrameState | undefined, anchorPoint?: AnchorPoint) {
+export function onAddItem(
+  sel: SelectableValue<string>,
+  rootLayer: FrameState | undefined,
+  anchorPoint?: AnchorPoint,
+  initialOptions?: Partial<CanvasElementOptions>
+) {
   const newItem = canvasElementRegistry.getIfExists(sel.value) ?? notFoundItem;
   const newElementOptions: CanvasElementOptions = {
     ...newItem.getNewOptions(),
@@ -106,6 +115,14 @@ export function onAddItem(sel: SelectableValue<string>, rootLayer: FrameState | 
 
   if (newItem.defaultSize) {
     newElementOptions.placement = { ...newElementOptions.placement, ...newItem.defaultSize };
+  }
+
+  if (initialOptions?.config) {
+    newElementOptions.config = { ...newElementOptions.config, ...initialOptions.config };
+  }
+
+  if (initialOptions?.placement) {
+    newElementOptions.placement = { ...newElementOptions.placement, ...initialOptions.placement };
   }
 
   if (rootLayer) {

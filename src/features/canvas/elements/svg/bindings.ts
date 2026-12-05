@@ -1,0 +1,129 @@
+import { CELL_ID_ATTR, collectParts, findByAttribute, primaryLabels, tagName } from './parts';
+
+export interface ResolvedSvgBinding {
+  target: string;
+  fill?: string;
+  stroke?: string;
+  text?: string;
+  textColor?: string;
+}
+
+type Restore = () => void;
+
+/**
+ * Applies bound values to the rendered SVG and returns a function that undoes every change,
+ * so the next data update starts from the original diagram.
+ */
+export function applySvgBindings(container: Element, bindings: ResolvedSvgBinding[], scopeId: string): Restore {
+  const restores: Restore[] = [];
+
+  for (const binding of bindings) {
+    const target = findTarget(container, binding.target, scopeId);
+    if (!target) {
+      continue;
+    }
+    const { shapes, labels } = collectParts(target);
+
+    if (binding.fill) {
+      for (const shape of shapes.filter((el) => hasPaint(el, 'fill'))) {
+        restores.push(setStyle(shape, 'fill', binding.fill));
+      }
+    }
+    if (binding.stroke) {
+      for (const shape of shapes.filter((el) => hasPaint(el, 'stroke'))) {
+        restores.push(setStyle(shape, 'stroke', binding.stroke));
+      }
+    }
+    if (binding.text !== undefined) {
+      restores.push(...setLabelText(primaryLabels(labels), binding.text));
+    }
+    if (binding.textColor) {
+      for (const label of primaryLabels(labels)) {
+        restores.push(setLabelColor(label, binding.textColor));
+      }
+    }
+  }
+
+  return () => {
+    for (const restore of restores.reverse()) {
+      restore();
+    }
+  };
+}
+
+export function findTarget(container: Element, target: string, scopeId: string): Element | undefined {
+  return (
+    findByAttribute(container, CELL_ID_ATTR, target) ??
+    findByAttribute(container, 'id', `${scopeId}-${target}`) ??
+    findByAttribute(container, 'id', target)
+  );
+}
+
+/** Shapes drawn without a fill (edges) or stroke should keep it that way. */
+function hasPaint(el: Element, prop: 'fill' | 'stroke'): boolean {
+  const styleValue = (el as SVGElement).style?.getPropertyValue(prop);
+  const value = (styleValue || el.getAttribute(prop) || '').trim();
+  if (value === 'none' || value === 'transparent') {
+    return false;
+  }
+  // SVG fills default to black but strokes default to none.
+  return prop === 'fill' || value !== '';
+}
+
+function setStyle(el: Element, prop: string, value: string): Restore {
+  const style = (el as SVGElement | HTMLElement).style;
+  const previous = style.getPropertyValue(prop);
+  const priority = style.getPropertyPriority(prop);
+  style.setProperty(prop, value, 'important');
+  return () => {
+    if (previous) {
+      style.setProperty(prop, previous, priority);
+    } else {
+      style.removeProperty(prop);
+    }
+  };
+}
+
+function setLabelText(labels: Element[], text: string): Restore[] {
+  const restores: Restore[] = [];
+  labels.forEach((label, index) => {
+    if (tagName(label) === 'foreignobject') {
+      restores.push(replaceChildren(findTextHolder(label), text));
+    } else if (index === 0) {
+      restores.push(replaceChildren(label, text));
+    } else {
+      // Multi-line SVG labels are one <text> per line; the bound value replaces all of them.
+      restores.push(setStyle(label, 'display', 'none'));
+    }
+  });
+  return restores;
+}
+
+function setLabelColor(label: Element, color: string): Restore {
+  if (tagName(label) === 'foreignobject') {
+    return setStyle(findTextHolder(label), 'color', color);
+  }
+  return setStyle(label, 'fill', color);
+}
+
+/**
+ * draw.io wraps HTML label text in several layout divs. Walk down single-child wrappers to the
+ * element that holds the text so its font and alignment styles are preserved.
+ */
+export function findTextHolder(label: Element): Element {
+  let current = label;
+  while (current.children.length === 1 && !hasOwnText(current)) {
+    current = current.children[0];
+  }
+  return current;
+}
+
+function hasOwnText(el: Element): boolean {
+  return Array.from(el.childNodes).some((node) => node.nodeType === Node.TEXT_NODE && node.textContent?.trim());
+}
+
+function replaceChildren(el: Element, text: string): Restore {
+  const previous = Array.from(el.childNodes);
+  el.replaceChildren(el.ownerDocument.createTextNode(text));
+  return () => el.replaceChildren(...previous);
+}
