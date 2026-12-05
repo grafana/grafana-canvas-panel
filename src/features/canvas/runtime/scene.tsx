@@ -40,7 +40,8 @@ import { onAddItem } from '../../../utils';
 import { type CanvasPanel } from '../../../CanvasPanel';
 import { isInfinityActionWithAuth } from '../../actions/utils';
 
-import { getSvgImportOptions, isSvgFile, SVG_ELEMENT_TYPE } from '../elements/svg/importSvg';
+import { getSvgElementOptions, isSvgFile, prepareSvgImport, SVG_ELEMENT_TYPE } from '../elements/svg/importSvg';
+import { describeFileTooLarge, SVG_MAX_FILE_BYTES } from '../elements/svg/svgSize';
 import { type CanvasFrameOptions } from '../frame';
 import { DEFAULT_CANVAS_ELEMENT_CONFIG } from '../registry';
 
@@ -381,12 +382,22 @@ export class Scene {
     event.preventDefault();
     event.stopPropagation();
 
-    const anchor = this.toScenePoint(event.clientX, event.clientY);
-    const options = getSvgImportOptions(await file.text());
-    if (!options) {
-      (getAppEvents() as unknown as LegacyEmitter).emit(AppEvents.alertError, [`${file.name} is not a valid SVG`]);
+    const appEvents = getAppEvents() as unknown as LegacyEmitter;
+    if (file.size > SVG_MAX_FILE_BYTES) {
+      appEvents.emit(AppEvents.alertError, [file.name, describeFileTooLarge(file.size)]);
       return;
     }
+
+    const anchor = this.toScenePoint(event.clientX, event.clientY);
+    const result = prepareSvgImport(await file.text());
+    if (!result.ok) {
+      appEvents.emit(AppEvents.alertError, [file.name, result.error]);
+      return;
+    }
+    if (result.warning) {
+      appEvents.emit(AppEvents.alertWarning, [file.name, result.warning]);
+    }
+    const options = getSvgElementOptions(result.content);
 
     const { width = 0, height = 0 } = options.placement ?? {};
     onAddItem(

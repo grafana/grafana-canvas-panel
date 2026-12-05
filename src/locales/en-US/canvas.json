@@ -306,6 +306,7 @@
       "dropzone": "Drop an .svg file here or click to upload (draw.io: File > Export as > SVG)",
       "edit-markup": "Edit markup",
       "field": "Field",
+      "file-too-large": "This file is {{size}}. SVG files over {{limit}} are not imported.",
       "fit": "Fit",
       "fit-contain": "Contain",
       "fit-fill": "Stretch",
@@ -327,6 +328,9 @@
       "problem-nothing-bound": "Nothing is bound yet",
       "remove-binding": "Remove binding",
       "show-all-badges": "Show badges for all bindings on the canvas",
+      "size-blocked": "This SVG is {{size}}, over the {{limit}} limit.",
+      "size-embedded": "Embedded images and fonts make up {{embedded}}. In draw.io, export with \"Embed Images\" and \"Embed Fonts\" turned off.",
+      "size-warning": "This SVG is {{size}}. It is saved in the dashboard and in every dashboard version, so large diagrams slow dashboards down.",
       "source": "Source"
     },
     "text-display": {

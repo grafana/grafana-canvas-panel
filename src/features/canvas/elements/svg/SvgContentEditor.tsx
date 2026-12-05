@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { css } from '@emotion/css';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import {
   type FieldNamePickerConfigSettings,
@@ -28,10 +28,18 @@ import {
 import { FieldNamePicker } from '../../../../core/MatchersUI/FieldNamePicker';
 
 import { getBindingStatus, getProcessedFrames } from './bindingStatus';
-import { importSvgIntoElement } from './importSvg';
+import { prepareSvgImport, resizeElementToSvg } from './importSvg';
 import { buildMarkupDecorations } from './markupDecorations';
-import { getSvgInfo, parseSvgRoot, type readSvgInfo } from './sanitize';
+import { getSvgInfo, type SvgInfo } from './sanitize';
 import { type SvgBindingConfig, type SvgEditorSettings } from './svg';
+import {
+  checkSvgSize,
+  describeFileTooLarge,
+  describeSizeProblem,
+  formatBytes,
+  SVG_MAX_FILE_BYTES,
+  type SvgSizeReport,
+} from './svgSize';
 
 const dummyFieldSettings = {
   settings: {},
@@ -73,18 +81,43 @@ export function SvgContentEditor({ value, onChange, context, item }: Props) {
     }
   });
 
+  const size = useMemo(() => checkSvgSize(fixed), [fixed]);
+
   const onFileLoad = useCallback(
-    (result: string | ArrayBuffer | null) => {
-      if (typeof result !== 'string' || !parseSvgRoot(result)) {
-        setError(t('canvas.svg-element.invalid-file', 'That file is not a valid SVG.'));
+    (raw: string | ArrayBuffer | null) => {
+      const result = prepareSvgImport(typeof raw === 'string' ? raw : '');
+      if (!result.ok) {
+        setError(result.error);
         return;
       }
       setError(undefined);
-      const content = importSvgIntoElement(item.settings?.element, result);
-      onChange({ ...value, mode: TextDimensionMode.Fixed, fixed: content });
+      resizeElementToSvg(item.settings?.element, result.content);
+      onChange({ ...value, mode: TextDimensionMode.Fixed, fixed: result.content });
     },
     [item.settings?.element, onChange, value]
   );
+
+  const onFileRejected = useCallback((rejections: Array<{ file: File }>) => {
+    const file = rejections[0]?.file;
+    setError(
+      file && file.size > SVG_MAX_FILE_BYTES
+        ? describeFileTooLarge(file.size)
+        : t('canvas.svg-element.invalid-file', 'That file is not a valid SVG.')
+    );
+  }, []);
+
+  const onMarkupBlur = (next: string) => {
+    if (next === fixed) {
+      return;
+    }
+    const nextSize = checkSvgSize(next);
+    if (nextSize.level === 'blocked') {
+      setError(describeSizeProblem(nextSize));
+      return;
+    }
+    setError(undefined);
+    onChange({ ...value, mode: TextDimensionMode.Fixed, fixed: next });
+  };
 
   const modeOptions = [
     { label: t('canvas.svg-element.mode-fixed', 'Upload / paste'), value: TextDimensionMode.Fixed },
@@ -122,7 +155,12 @@ export function SvgContentEditor({ value, onChange, context, item }: Props) {
           <FileDropzone
             readAs="readAsText"
             onLoad={onFileLoad}
-            options={{ accept: { 'image/svg+xml': ['.svg'] }, multiple: false }}
+            options={{
+              accept: { 'image/svg+xml': ['.svg'] },
+              multiple: false,
+              maxSize: SVG_MAX_FILE_BYTES,
+              onDropRejected: onFileRejected,
+            }}
             fileListRenderer={() => null}
           >
             <div className={styles.dropzone}>
@@ -136,11 +174,14 @@ export function SvgContentEditor({ value, onChange, context, item }: Props) {
           </FileDropzone>
 
           {error && <Alert severity="error" title={error} />}
+          {fixed && size.level !== 'ok' && (
+            <Alert severity={size.level === 'blocked' ? 'error' : 'warning'} title={describeSizeProblem(size)} />
+          )}
 
           {fixed && (
             <Stack direction="row" alignItems="center" justifyContent="space-between">
-              <Text variant="bodySmall" color="secondary">
-                {describeSvg(info, fixed)}
+              <Text variant="bodySmall" color={size.level === 'ok' ? 'secondary' : 'warning'}>
+                {describeSvg(info, size)}
               </Text>
               <Stack direction="row" gap={0.5}>
                 <Button size="sm" variant="secondary" fill="text" onClick={() => setShowMarkup(!showMarkup)}>
@@ -165,7 +206,7 @@ export function SvgContentEditor({ value, onChange, context, item }: Props) {
               value={fixed}
               language="xml"
               height="200px"
-              onBlur={(next) => onChange({ ...value, mode: TextDimensionMode.Fixed, fixed: next })}
+              onBlur={onMarkupBlur}
               onEditorDidMount={(editor, monaco) => {
                 monacoRef.current = { editor, monaco, decorations: editor.createDecorationsCollection() };
               }}
@@ -186,11 +227,10 @@ export function SvgContentEditor({ value, onChange, context, item }: Props) {
   );
 }
 
-function describeSvg(info: ReturnType<typeof readSvgInfo>, content: string): string {
+function describeSvg(info: SvgInfo, size: SvgSizeReport): string {
   const kind = info.isDrawio ? 'draw.io diagram' : 'SVG';
-  const size = info.width && info.height ? ` · ${Math.round(info.width)}×${Math.round(info.height)}` : '';
-  const kb = `${Math.max(1, Math.round(new Blob([content]).size / 1024))} KB`;
-  return `${kind} · ${info.targets.length} bindable shapes${size} · ${kb}`;
+  const dimensions = info.width && info.height ? ` · ${Math.round(info.width)}×${Math.round(info.height)}` : '';
+  return `${kind} · ${info.targets.length} bindable shapes${dimensions} · ${formatBytes(size.bytes)}`;
 }
 
 const getStyles = (theme: GrafanaTheme2) => ({

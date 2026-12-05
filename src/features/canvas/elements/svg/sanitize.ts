@@ -14,6 +14,7 @@ const TRANSFORM_VALUE = /^[\w\s().,+-]*$/;
 const META_PREFIX = 'data-meta-';
 const NON_RENDERED_CONTAINERS = new Set(['defs', 'clippath', 'mask', 'pattern', 'marker', 'symbol', 'filter']);
 const DRAWIO_FO_WARNING = 'Text is not SVG - cannot display';
+const WHITESPACE_SENSITIVE = new Set(['text', 'tspan', 'textpath', 'style', 'title', 'desc', 'foreignobject']);
 
 export enum SvgFit {
   Contain = 'contain',
@@ -119,17 +120,41 @@ export function getSvgInfo(raw: string): SvgInfo {
 }
 
 /**
- * draw.io can embed the whole editable diagram in a `content` attribute. Rendering never needs it
- * and it can be larger than the drawing, so drop it before the SVG is saved in the dashboard.
+ * Shrinks an SVG before it is saved in the dashboard without changing how it renders: drops the
+ * editable diagram draw.io can embed in a `content` attribute (often larger than the drawing),
+ * the XML prolog, comments, and whitespace between SVG tags.
  */
-export function stripEditorPayload(raw: string): string {
+export function slimSvg(raw: string): string {
   const xml = new DOMParser().parseFromString(raw.trim(), 'image/svg+xml');
   const root = xml.documentElement;
-  if (xml.getElementsByTagName('parsererror').length || !root || !root.hasAttribute('content')) {
+  if (xml.getElementsByTagName('parsererror').length || !root || tagName(root) !== 'svg') {
     return raw;
   }
   root.removeAttribute('content');
+
+  const removable: Node[] = [];
+  const walker = xml.createTreeWalker(root, NodeFilter.SHOW_COMMENT | NodeFilter.SHOW_TEXT);
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    if (node.nodeType === Node.COMMENT_NODE || isLayoutWhitespace(node)) {
+      removable.push(node);
+    }
+  }
+  removable.forEach((node) => node.parentNode?.removeChild(node));
+
   return new XMLSerializer().serializeToString(root);
+}
+
+/** Whitespace in text, styles and HTML labels can be visible, so only drop it between SVG shapes. */
+function isLayoutWhitespace(node: Node): boolean {
+  if (node.textContent?.trim()) {
+    return false;
+  }
+  for (let el = node.parentElement; el; el = el.parentElement) {
+    if (WHITESPACE_SENSITIVE.has(tagName(el))) {
+      return false;
+    }
+  }
+  return true;
 }
 
 /**

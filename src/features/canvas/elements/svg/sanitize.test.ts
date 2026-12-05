@@ -1,7 +1,7 @@
 import { readFileSync } from 'fs';
 import { join } from 'path';
 
-import { prepareSvgMarkup, readSvgInfo, stripEditorPayload, SvgFit } from './sanitize';
+import { prepareSvgMarkup, readSvgInfo, slimSvg, SvgFit } from './sanitize';
 
 const drawioSample = readFileSync(join(__dirname, 'testdata', 'drawio-sample.svg'), 'utf8');
 
@@ -183,15 +183,33 @@ describe('readSvgInfo', () => {
   });
 });
 
-describe('stripEditorPayload', () => {
-  it('removes the embedded diagram and keeps the drawing', () => {
-    const stripped = stripEditorPayload(drawioSample);
-    expect(stripped).not.toContain('mxfile');
-    expect(stripped.length).toBeLessThan(drawioSample.length);
-    expect(readSvgInfo(stripped).targets).toHaveLength(readSvgInfo(drawioSample).targets.length);
+describe('slimSvg', () => {
+  it('removes the embedded diagram, prolog and comments and keeps the drawing', () => {
+    const slim = slimSvg(drawioSample);
+
+    expect(slim).not.toMatch(/mxfile|<\?xml|<!DOCTYPE|<!--/);
+    expect(slim.length).toBeLessThan(drawioSample.length);
+    expect(readSvgInfo(slim)).toEqual(readSvgInfo(drawioSample));
+  });
+
+  it('drops whitespace between shapes but keeps it where it can be visible', () => {
+    const slim = slimSvg(
+      `<svg xmlns="http://www.w3.org/2000/svg">
+        <g>
+          <rect width="1" height="1"/>
+        </g>
+        <text>a <tspan>b</tspan> c</text>
+        <style> rect { fill: red } </style>
+        <foreignObject><div xmlns="http://www.w3.org/1999/xhtml"><b>x</b> <i>y</i></div></foreignObject>
+      </svg>`
+    );
+
+    expect(slim).toContain('<g><rect width="1" height="1"/></g><text>a <tspan>b</tspan> c</text>');
+    expect(slim).toContain('<style> rect { fill: red } </style>');
+    expect(slim).toContain('<b>x</b> <i>y</i>');
   });
 
   it('returns input it cannot parse unchanged', () => {
-    expect(stripEditorPayload('not svg')).toBe('not svg');
+    expect(slimSvg('not svg')).toBe('not svg');
   });
 });
