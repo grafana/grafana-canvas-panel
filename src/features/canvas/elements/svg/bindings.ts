@@ -110,7 +110,7 @@ function setLabelColor(label: Element, color: string): Restore {
  * draw.io wraps HTML label text in several layout divs. Walk down single-child wrappers to the
  * element that holds the text so its font and alignment styles are preserved.
  */
-function findTextHolder(label: Element): Element {
+export function findTextHolder(label: Element): Element {
   let current = label;
   while (current.children.length === 1 && !hasOwnText(current)) {
     current = current.children[0];

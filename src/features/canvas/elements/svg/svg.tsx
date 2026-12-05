@@ -1,6 +1,7 @@
 import * as React from 'react';
-import { css } from '@emotion/css';
+import { css, cx } from '@emotion/css';
 import { useId, useLayoutEffect, useMemo, useRef } from 'react';
+import { useObservable } from 'react-use';
 
 import { type GrafanaTheme2 } from '@grafana/data';
 import { t } from '@grafana/i18n';
@@ -13,9 +14,11 @@ import { type CanvasElementItem, type CanvasElementOptions, type CanvasElementPr
 import { type ElementState } from '../../runtime/element';
 
 import { applySvgBindings, type ResolvedSvgBinding } from './bindings';
-import { prepareSvgMarkup, SCOPE_ATTR, SvgFit } from './sanitize';
+import { getActiveTarget, svgInspectorState } from './inspector';
+import { getSvgInfo, prepareSvgMarkup, SCOPE_ATTR, SvgFit } from './sanitize';
 import { SvgBindingsEditor } from './SvgBindingsEditor';
 import { SvgContentEditor } from './SvgContentEditor';
+import { BindingBadges, HIGHLIGHT_ATTR, useShapeHighlight, useShapePicker } from './SvgInspectorOverlay';
 
 export interface SvgBindingConfig {
   /** draw.io cell ID (data-cell-id) or SVG element ID */
@@ -42,11 +45,13 @@ export interface SvgEditorSettings {
   element?: ElementState;
 }
 
-function SvgDisplay({ data }: CanvasElementProps<SvgConfig, SvgData>) {
+function SvgDisplay({ data, config, isSelected }: CanvasElementProps<SvgConfig, SvgData>) {
   const styles = useStyles2(getStyles);
   const theme = useTheme2();
-  const isEditing = Boolean(usePanelContext().instanceState?.scene?.isEditingEnabled);
+  const scene = usePanelContext().instanceState?.scene;
+  const isEditing = Boolean(scene?.isEditingEnabled);
   const containerRef = useRef<HTMLDivElement>(null);
+  const inspector = useObservable(svgInspectorState, svgInspectorState.getValue());
 
   const scopeId = `svg${useId().replace(/[^\w-]/g, '')}`;
   const enabled = isSvgElementEnabled();
@@ -67,6 +72,15 @@ function SvgDisplay({ data }: CanvasElementProps<SvgConfig, SvgData>) {
     }
     return applySvgBindings(containerRef.current, bindings, scopeId);
   }, [markup, bindings, scopeId]);
+
+  const inspecting = enabled && isEditing && Boolean(isSelected);
+  const pickRequest = inspecting ? inspector.pick : undefined;
+  const hovered = useShapePicker(containerRef, scopeId, markup, pickRequest);
+  const activeTarget = inspecting ? getActiveTarget(inspector) : undefined;
+  useShapeHighlight(containerRef, scopeId, markup, inspecting ? (hovered ?? activeTarget) : undefined);
+  const badgeBindings = inspector.showAllBadges
+    ? (config?.bindings ?? [])
+    : (config?.bindings ?? []).filter((binding) => activeTarget && binding.target === activeTarget);
 
   if (!enabled) {
     return (
@@ -90,19 +104,40 @@ function SvgDisplay({ data }: CanvasElementProps<SvgConfig, SvgData>) {
     );
   }
 
+  const picking = pickRequest !== undefined;
   return (
-    <div
-      ref={containerRef}
-      className={styles.container}
-      // Links inside the diagram would otherwise navigate while elements are being selected.
-      style={{ colorScheme: theme.isDark ? 'dark' : 'light', pointerEvents: isEditing ? 'none' : undefined }}
-      {...{ [SCOPE_ATTR]: scopeId }}
-      dangerouslySetInnerHTML={innerHtml}
-    />
+    <div className={styles.wrapper}>
+      <div
+        ref={containerRef}
+        className={cx(styles.container, picking && styles.picking)}
+        // Links inside the diagram would otherwise navigate while elements are being selected.
+        style={{
+          colorScheme: theme.isDark ? 'dark' : 'light',
+          pointerEvents: isEditing && !picking ? 'none' : undefined,
+        }}
+        {...{ [SCOPE_ATTR]: scopeId }}
+        dangerouslySetInnerHTML={innerHtml}
+      />
+      {inspecting && badgeBindings.length > 0 && (
+        <BindingBadges
+          containerRef={containerRef}
+          scopeId={scopeId}
+          markup={markup}
+          bindings={badgeBindings}
+          targets={getSvgInfo(content).targets}
+          frames={scene?.data?.series}
+        />
+      )}
+    </div>
   );
 }
 
 const getStyles = (theme: GrafanaTheme2) => ({
+  wrapper: css({
+    position: 'relative',
+    width: '100%',
+    height: '100%',
+  }),
   container: css({
     width: '100%',
     height: '100%',
@@ -111,6 +146,15 @@ const getStyles = (theme: GrafanaTheme2) => ({
     contain: 'layout paint',
     '& > svg': {
       display: 'block',
+    },
+    [`& [${HIGHLIGHT_ATTR}]`]: {
+      filter: `drop-shadow(0 0 2px ${theme.colors.primary.main}) drop-shadow(0 0 6px ${theme.colors.primary.main})`,
+    },
+  }),
+  picking: css({
+    cursor: 'crosshair',
+    '& *': {
+      cursor: 'crosshair !important',
     },
   }),
   placeholder: css({

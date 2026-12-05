@@ -1,16 +1,36 @@
 import * as React from 'react';
-import { css } from '@emotion/css';
-import { useMemo } from 'react';
+import { css, cx } from '@emotion/css';
+import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
+import { useObservable } from 'react-use';
 
 import { type GrafanaTheme2, type StandardEditorProps, type StandardEditorsRegistryItem } from '@grafana/data';
 import { t } from '@grafana/i18n';
 import { type ColorDimensionConfig, type TextDimensionConfig } from '@grafana/schema';
-import { Button, Combobox, type ComboboxOption, Field, IconButton, Stack, Text, useStyles2 } from '@grafana/ui';
+import {
+  Button,
+  Combobox,
+  type ComboboxOption,
+  Field,
+  Icon,
+  IconButton,
+  Stack,
+  Text,
+  useStyles2,
+  useTheme2,
+} from '@grafana/ui';
 import { ColorDimensionEditor } from '../../../dimensions/editors/ColorDimensionEditor';
 import { TextDimensionEditor } from '../../../dimensions/editors/TextDimensionEditor';
 import { type TextDimensionOptions } from '../../../dimensions/types';
 
-import { readSvgInfo, type SvgTarget } from './sanitize';
+import {
+  type BindingStatus,
+  describeSource,
+  getBindingStatus,
+  getProcessedFrames,
+  getPropertyLabel,
+} from './bindingStatus';
+import { type PickRequest, svgInspectorState, svgShapePicked, updateSvgInspector } from './inspector';
+import { getSvgInfo, type SvgTarget } from './sanitize';
 import { type SvgBindingConfig, type SvgData, type SvgEditorSettings } from './svg';
 
 type Props = StandardEditorProps<SvgBindingConfig[] | undefined, SvgEditorSettings>;
@@ -26,28 +46,74 @@ const textSettings = { settings: {} } as StandardEditorsRegistryItem<TextDimensi
 
 export function SvgBindingsEditor({ value, onChange, context, item }: Props) {
   const styles = useStyles2(getStyles);
-  const bindings = value ?? [];
+  const bindings = useMemo(() => value ?? [], [value]);
+  const inspector = useObservable(svgInspectorState, svgInspectorState.getValue());
 
   const element = item.settings?.element;
   const content = (element?.data as SvgData | undefined)?.content ?? element?.options.config?.content?.fixed ?? '';
-  const info = useMemo(() => readSvgInfo(content), [content]);
+  const info = getSvgInfo(content);
   const targetOptions = useMemo(() => info.targets.map(toOption), [info.targets]);
+  const statuses = bindings.map((binding) =>
+    getBindingStatus(binding, getProcessedFrames(element) ?? context.data, info.targets)
+  );
+  const needsAttention = statuses.filter((status) => status.problems.length).length;
 
   const update = (index: number, patch: Partial<SvgBindingConfig>) => {
+    if ('target' in patch) {
+      updateSvgInspector({ focused: patch.target, highlight: patch.target });
+    }
     onChange(bindings.map((binding, i) => (i === index ? { ...binding, ...patch } : binding)));
   };
 
   const remove = (index: number) => {
+    if (bindings[index]?.target === inspector.focused) {
+      updateSvgInspector({ focused: undefined, highlight: undefined });
+    }
     onChange(bindings.filter((_, i) => i !== index));
   };
 
-  const add = () => {
-    onChange([...bindings, {}]);
+  // The subscription outlives renders, so it reads the latest bindings through a ref.
+  const latest = useRef({ bindings, onChange });
+  useLayoutEffect(() => {
+    latest.current = { bindings, onChange };
+  });
+
+  useEffect(() => {
+    const subscription = svgShapePicked.subscribe(({ request, target }) => {
+      const { bindings, onChange } = latest.current;
+      updateSvgInspector({ focused: target });
+      if (request === 'new') {
+        onChange([...bindings, { target }]);
+      } else {
+        onChange(bindings.map((binding, i) => (i === request ? { ...binding, target } : binding)));
+      }
+    });
+    return () => {
+      subscription.unsubscribe();
+      updateSvgInspector({ highlight: undefined, focused: undefined, pick: undefined });
+    };
+  }, []);
+
+  useEffect(() => {
+    if (inspector.pick === undefined) {
+      return;
+    }
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        updateSvgInspector({ pick: undefined });
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [inspector.pick]);
+
+  const togglePick = (request: PickRequest) => {
+    updateSvgInspector({ pick: inspector.pick === request ? undefined : request });
   };
 
   return (
     <Stack direction="column" gap={1}>
-      {!targetOptions.length && (
+      {!targetOptions.length && content && (
         <Text variant="bodySmall" color="secondary">
           {info.isDrawio
             ? t(
@@ -58,8 +124,42 @@ export function SvgBindingsEditor({ value, onChange, context, item }: Props) {
         </Text>
       )}
 
+      {content && (
+        <Stack direction="row" alignItems="center" justifyContent="space-between">
+          <Text variant="bodySmall" color={needsAttention ? 'warning' : 'secondary'}>
+            {bindings.length
+              ? t('canvas.svg-element.binding-summary', '{{count}} bindings, {{problems}} need attention', {
+                  count: bindings.length,
+                  problems: needsAttention,
+                })
+              : t('canvas.svg-element.binding-summary-empty', 'No bindings yet')}
+          </Text>
+          <IconButton
+            name={inspector.showAllBadges ? 'eye' : 'eye-slash'}
+            tooltip={
+              inspector.showAllBadges
+                ? t('canvas.svg-element.hide-all-badges', 'Only show the badge for the binding you are editing')
+                : t('canvas.svg-element.show-all-badges', 'Show badges for all bindings on the canvas')
+            }
+            onClick={() => updateSvgInspector({ showAllBadges: !inspector.showAllBadges })}
+          />
+        </Stack>
+      )}
+
       {bindings.map((binding, index) => (
-        <div key={index} className={styles.binding}>
+        <div
+          key={index}
+          className={cx(
+            styles.binding,
+            binding.target && binding.target === inspector.focused && styles.active,
+            inspector.pick === index && styles.picking
+          )}
+          onMouseEnter={() => updateSvgInspector({ highlight: binding.target })}
+          onMouseLeave={() => updateSvgInspector({ highlight: undefined })}
+          // Stays active after the pointer leaves, since color pickers and menus open outside the card.
+          onFocus={() => updateSvgInspector({ focused: binding.target })}
+          onMouseDown={() => updateSvgInspector({ focused: binding.target })}
+        >
           <Stack direction="row" alignItems="center" gap={1}>
             <div className={styles.grow}>
               <Combobox
@@ -71,13 +171,22 @@ export function SvgBindingsEditor({ value, onChange, context, item }: Props) {
               />
             </div>
             <IconButton
+              name="crosshair"
+              variant={inspector.pick === index ? 'primary' : 'secondary'}
+              tooltip={t('canvas.svg-element.pick-from-diagram', 'Pick the shape in the diagram')}
+              onClick={() => togglePick(index)}
+            />
+            <IconButton
               name="trash-alt"
               tooltip={t('canvas.svg-element.remove-binding', 'Remove binding')}
               onClick={() => remove(index)}
             />
           </Stack>
 
-          <Field label={t('canvas.svg-element.binding-fill', 'Fill')} className={styles.field}>
+          {inspector.pick === index && <PickHint />}
+          <BindingStatusSummary status={statuses[index]} />
+
+          <Field label={getPropertyLabel('fill')} className={styles.field}>
             <ColorDimensionEditor
               value={binding.fill as ColorDimensionConfig}
               onChange={(fill) => update(index, { fill })}
@@ -85,7 +194,7 @@ export function SvgBindingsEditor({ value, onChange, context, item }: Props) {
               item={colorSettings}
             />
           </Field>
-          <Field label={t('canvas.svg-element.binding-stroke', 'Stroke')} className={styles.field}>
+          <Field label={getPropertyLabel('stroke')} className={styles.field}>
             <ColorDimensionEditor
               value={binding.stroke as ColorDimensionConfig}
               onChange={(stroke) => update(index, { stroke })}
@@ -93,7 +202,7 @@ export function SvgBindingsEditor({ value, onChange, context, item }: Props) {
               item={colorSettings}
             />
           </Field>
-          <Field label={t('canvas.svg-element.binding-text', 'Label text')} className={styles.field}>
+          <Field label={getPropertyLabel('text')} className={styles.field}>
             <TextDimensionEditor
               value={binding.text as TextDimensionConfig}
               onChange={(text) => update(index, { text })}
@@ -101,7 +210,7 @@ export function SvgBindingsEditor({ value, onChange, context, item }: Props) {
               item={textSettings}
             />
           </Field>
-          <Field label={t('canvas.svg-element.binding-text-color', 'Label color')} className={styles.field}>
+          <Field label={getPropertyLabel('textColor')} className={styles.field}>
             <ColorDimensionEditor
               value={binding.textColor as ColorDimensionConfig}
               onChange={(textColor) => update(index, { textColor })}
@@ -112,10 +221,68 @@ export function SvgBindingsEditor({ value, onChange, context, item }: Props) {
         </div>
       ))}
 
-      <Button icon="plus" size="sm" variant="secondary" onClick={add} disabled={!content}>
-        {t('canvas.svg-element.add-binding', 'Add shape binding')}
-      </Button>
+      {inspector.pick === 'new' && <PickHint />}
+      <Stack direction="row" gap={1}>
+        <Button
+          icon="crosshair"
+          size="sm"
+          variant={inspector.pick === 'new' ? 'primary' : 'secondary'}
+          onClick={() => togglePick('new')}
+          disabled={!targetOptions.length}
+        >
+          {t('canvas.svg-element.add-from-diagram', 'Pick from diagram')}
+        </Button>
+        <Button
+          icon="plus"
+          size="sm"
+          variant="secondary"
+          onClick={() => onChange([...bindings, {}])}
+          disabled={!content}
+        >
+          {t('canvas.svg-element.add-binding', 'Add shape binding')}
+        </Button>
+      </Stack>
     </Stack>
+  );
+}
+
+function PickHint() {
+  return (
+    <Text variant="bodySmall" color="info">
+      {t('canvas.svg-element.pick-hint', 'Click a shape in the diagram. Press Esc to cancel.')}
+    </Text>
+  );
+}
+
+function BindingStatusSummary({ status }: { status: BindingStatus }) {
+  const styles = useStyles2(getStyles);
+  const theme = useTheme2();
+
+  return (
+    <div className={styles.status} data-testid="svg-binding-status">
+      {status.properties.map(({ property, source, fixed }) => (
+        <div key={property} className={styles.statusLine}>
+          {property !== 'text' && (
+            <span
+              className={styles.dot}
+              style={{ background: source?.color ?? theme.visualization.getColorByName(fixed ?? '') }}
+            />
+          )}
+          <span className={styles.statusLabel}>{getPropertyLabel(property)}</span>
+          <span className={cx(source && !source.found && styles.missing)}>
+            {source
+              ? describeSource(source)
+              : t('canvas.svg-element.fixed-value', '{{value}} (fixed)', { value: fixed })}
+          </span>
+        </div>
+      ))}
+      {status.problems.map((problem) => (
+        <div key={problem} className={cx(styles.statusLine, styles.missing)}>
+          <Icon name="exclamation-triangle" size="xs" />
+          {problem}
+        </div>
+      ))}
+    </div>
   );
 }
 
@@ -137,6 +304,15 @@ const getStyles = (theme: GrafanaTheme2) => ({
     padding: theme.spacing(1),
     border: `1px solid ${theme.colors.border.weak}`,
     borderRadius: theme.shape.radius.default,
+    '&:hover': {
+      borderColor: theme.colors.primary.border,
+    },
+  }),
+  active: css({
+    borderColor: theme.colors.primary.border,
+  }),
+  picking: css({
+    borderColor: theme.colors.primary.main,
   }),
   grow: css({
     flexGrow: 1,
@@ -145,5 +321,29 @@ const getStyles = (theme: GrafanaTheme2) => ({
   field: css({
     marginBottom: 0,
     marginTop: theme.spacing(1),
+  }),
+  status: css({
+    marginTop: theme.spacing(1),
+    fontSize: theme.typography.bodySmall.fontSize,
+    color: theme.colors.text.secondary,
+  }),
+  statusLine: css({
+    display: 'flex',
+    alignItems: 'center',
+    gap: theme.spacing(0.5),
+  }),
+  statusLabel: css({
+    color: theme.colors.text.primary,
+  }),
+  dot: css({
+    display: 'inline-block',
+    flexShrink: 0,
+    width: 8,
+    height: 8,
+    borderRadius: '50%',
+    border: `1px solid ${theme.colors.border.medium}`,
+  }),
+  missing: css({
+    color: theme.colors.warning.text,
   }),
 });

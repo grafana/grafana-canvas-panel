@@ -108,6 +108,16 @@ export function readSvgInfo(raw: string): SvgInfo {
   return { ...readIntrinsicSize(root), isDrawio, targets };
 }
 
+let lastInfo: { raw: string; info: SvgInfo } | undefined;
+
+/** readSvgInfo for callers that run on every data refresh; parsing large diagrams is not free. */
+export function getSvgInfo(raw: string): SvgInfo {
+  if (lastInfo?.raw !== raw) {
+    lastInfo = { raw, info: readSvgInfo(raw) };
+  }
+  return lastInfo.info;
+}
+
 /**
  * draw.io can embed the whole editable diagram in a `content` attribute. Rendering never needs it
  * and it can be larger than the drawing, so drop it before the SVG is saved in the dashboard.

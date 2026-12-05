@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { css } from '@emotion/css';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import {
   type FieldNamePickerConfigSettings,
@@ -17,6 +17,9 @@ import {
   FileDropzone,
   InlineField,
   InlineFieldRow,
+  type Monaco,
+  type MonacoEditor,
+  type monacoTypes,
   RadioButtonGroup,
   Stack,
   Text,
@@ -24,9 +27,11 @@ import {
 } from '@grafana/ui';
 import { FieldNamePicker } from '../../../../core/MatchersUI/FieldNamePicker';
 
+import { getBindingStatus, getProcessedFrames } from './bindingStatus';
 import { importSvgIntoElement } from './importSvg';
-import { parseSvgRoot, readSvgInfo } from './sanitize';
-import { type SvgEditorSettings } from './svg';
+import { buildMarkupDecorations } from './markupDecorations';
+import { getSvgInfo, parseSvgRoot, type readSvgInfo } from './sanitize';
+import { type SvgBindingConfig, type SvgEditorSettings } from './svg';
 
 const dummyFieldSettings = {
   settings: {},
@@ -43,7 +48,30 @@ export function SvgContentEditor({ value, onChange, context, item }: Props) {
 
   const mode = value?.mode ?? TextDimensionMode.Fixed;
   const fixed = value?.fixed ?? '';
-  const info = useMemo(() => readSvgInfo(fixed), [fixed]);
+  const info = getSvgInfo(fixed);
+
+  const bindings = item.settings?.element?.options.config?.bindings ?? [];
+  const frames = getProcessedFrames(item.settings?.element) ?? context.data;
+  const statuses = bindings.map((binding: SvgBindingConfig) => getBindingStatus(binding, frames, info.targets));
+  const monacoRef = useRef<{
+    editor: MonacoEditor;
+    monaco: Monaco;
+    decorations: monacoTypes.editor.IEditorDecorationsCollection;
+  }>(undefined);
+
+  // Runs after every render so the hovers show the latest query values.
+  useEffect(() => {
+    const current = monacoRef.current;
+    if (current) {
+      current.decorations.set(
+        buildMarkupDecorations(current.editor, current.monaco, info.targets, statuses, {
+          bound: styles.boundId,
+          problem: styles.problemId,
+          shape: styles.shapeId,
+        })
+      );
+    }
+  });
 
   const onFileLoad = useCallback(
     (result: string | ArrayBuffer | null) => {
@@ -138,6 +166,12 @@ export function SvgContentEditor({ value, onChange, context, item }: Props) {
               language="xml"
               height="200px"
               onBlur={(next) => onChange({ ...value, mode: TextDimensionMode.Fixed, fixed: next })}
+              onEditorDidMount={(editor, monaco) => {
+                monacoRef.current = { editor, monaco, decorations: editor.createDecorationsCollection() };
+              }}
+              onEditorWillUnmount={() => {
+                monacoRef.current = undefined;
+              }}
               monacoOptions={{
                 minimap: { enabled: false },
                 wordWrap: 'on',
@@ -163,5 +197,16 @@ const getStyles = (theme: GrafanaTheme2) => ({
   dropzone: css({
     padding: theme.spacing(1.5),
     textAlign: 'center',
+  }),
+  boundId: css({
+    background: theme.colors.primary.transparent,
+    borderBottom: `1px solid ${theme.colors.primary.main}`,
+  }),
+  problemId: css({
+    background: theme.colors.warning.transparent,
+    borderBottom: `1px solid ${theme.colors.warning.main}`,
+  }),
+  shapeId: css({
+    borderBottom: `1px dotted ${theme.colors.text.secondary}`,
   }),
 });
