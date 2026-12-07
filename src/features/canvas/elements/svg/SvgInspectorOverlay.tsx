@@ -7,12 +7,19 @@ import { useStyles2, useTheme2 } from '@grafana/ui';
 
 import { findTarget, findTextHolder } from './bindings';
 import { describeSource, getBindingStatus, getPropertyLabel } from './bindingStatus';
-import { type PickRequest, resolvePickTarget, svgShapePicked, updateSvgInspector } from './inspector';
+import {
+  type PickRequest,
+  resolvePickTarget,
+  svgInspectorState,
+  svgShapePicked,
+  updateSvgInspector,
+} from './inspector';
 import { collectParts, primaryLabels, tagName } from './parts';
 import { type SvgTarget } from './sanitize';
 import { type SvgBindingConfig } from './svg';
 
 export const HIGHLIGHT_ATTR = 'data-svg-highlight';
+export const BOUND_ATTR = 'data-svg-bound';
 
 const BLOCKED_POINTER_EVENTS = ['pointerdown', 'mousedown', 'touchstart'];
 
@@ -29,15 +36,23 @@ export function useShapePicker(
   const [hovered, setHovered] = useState<string>();
 
   useEffect(() => {
+    // The bindings editor lists the hovered shape's bindings first, so share it beyond this component.
+    const report = (target: string | undefined) => {
+      setHovered(target);
+      if (svgInspectorState.getValue().hovered !== target) {
+        updateSvgInspector({ hovered: target });
+      }
+    };
+
     const container = ref.current;
     if (!container || request === undefined) {
-      setHovered(undefined);
+      report(undefined);
       return;
     }
 
     const stop = (event: Event) => event.stopPropagation();
-    const onOver = (event: PointerEvent) => setHovered(resolvePickTarget(event.target as Element, container, scopeId));
-    const onLeave = () => setHovered(undefined);
+    const onOver = (event: PointerEvent) => report(resolvePickTarget(event.target as Element, container, scopeId));
+    const onLeave = () => report(undefined);
     const onClick = (event: MouseEvent) => {
       event.preventDefault();
       event.stopPropagation();
@@ -57,10 +72,98 @@ export function useShapePicker(
       container.removeEventListener('pointerleave', onLeave);
       container.removeEventListener('click', onClick);
       BLOCKED_POINTER_EVENTS.forEach((type) => container.removeEventListener(type, stop));
+      report(undefined);
     };
   }, [ref, scopeId, markup, request]);
 
   return hovered;
+}
+
+/** Marks every bound shape so pick mode can show what is already bound. */
+export function useBoundMarkers(
+  ref: RefObject<HTMLDivElement | null>,
+  scopeId: string,
+  markup: string,
+  targets: string[] | undefined
+) {
+  const targetKey = targets?.join('\n') ?? '';
+  useLayoutEffect(() => {
+    const container = ref.current;
+    if (!container || !targetKey) {
+      return;
+    }
+    const unmark = targetKey.split('\n').map((target) => markOwnParts(container, target, scopeId, BOUND_ATTR));
+    return () => unmark.forEach((restore) => restore());
+  }, [ref, scopeId, markup, targetKey]);
+}
+
+/**
+ * Marks only the target's own shapes and label. A draw.io container's group also holds every cell
+ * inside it, so marking the group would light up the whole container.
+ */
+function markOwnParts(container: Element, target: string, scopeId: string, attr: string): () => void {
+  const node = findTarget(container, target, scopeId);
+  if (!node) {
+    return () => {};
+  }
+  const { shapes, labels } = collectParts(node);
+  const parts = [...shapes, ...primaryLabels(labels)];
+  parts.forEach((part) => part.setAttribute(attr, ''));
+  return () => parts.forEach((part) => part.removeAttribute(attr));
+}
+
+export interface ScreenScale {
+  /** Element pixels per screen pixel; badges are scaled by this to stay the same size on screen. */
+  element: number;
+  /** SVG user units per screen pixel, for the highlight glow drawn inside the diagram. */
+  diagram: number;
+}
+
+const UNSCALED: ScreenScale = { element: 1, diagram: 1 };
+
+/**
+ * Canvas pan and zoom (and diagrams fitted to a smaller element) scale everything inside the element.
+ * Zooming changes a transform, not the layout, so no resize event fires; poll while inspecting.
+ */
+export function useScreenScale(ref: RefObject<HTMLDivElement | null>, active: boolean): ScreenScale {
+  const [scale, setScale] = useState<ScreenScale>(UNSCALED);
+
+  useEffect(() => {
+    if (!active || typeof requestAnimationFrame === 'undefined') {
+      return;
+    }
+    let frame = 0;
+    const tick = () => {
+      const next = measureScreenScale(ref.current);
+      setScale((prev) => (changed(prev.element, next.element) || changed(prev.diagram, next.diagram) ? next : prev));
+      frame = requestAnimationFrame(tick);
+    };
+    tick();
+    return () => cancelAnimationFrame(frame);
+  }, [ref, active]);
+
+  return active ? scale : UNSCALED;
+}
+
+export function measureScreenScale(container: HTMLElement | null): ScreenScale {
+  const box = container?.getBoundingClientRect();
+  if (!container || !box?.width || !box.height) {
+    return UNSCALED;
+  }
+  const element = container.offsetWidth / box.width;
+  const svg = container.querySelector('svg');
+  const [, , width, height] = (svg?.getAttribute('viewBox') ?? '').split(/[\s,]+/).map(Number);
+  if (!svg || !(width > 0) || !(height > 0)) {
+    return { element, diagram: element };
+  }
+  const rect = svg.getBoundingClientRect();
+  // "Contain" fits the viewBox to the smaller dimension.
+  const screenPerUnit = Math.min(rect.width / width, rect.height / height);
+  return { element, diagram: screenPerUnit ? 1 / screenPerUnit : element };
+}
+
+function changed(previous: number, next: number): boolean {
+  return Math.abs(previous - next) > previous * 0.01;
 }
 
 export function useShapeHighlight(
@@ -70,12 +173,10 @@ export function useShapeHighlight(
   target: string | undefined
 ) {
   useLayoutEffect(() => {
-    const node = ref.current && target ? findTarget(ref.current, target, scopeId) : undefined;
-    if (!node) {
+    if (!ref.current || !target) {
       return;
     }
-    node.setAttribute(HIGHLIGHT_ATTR, '');
-    return () => node.removeAttribute(HIGHLIGHT_ATTR);
+    return markOwnParts(ref.current, target, scopeId, HIGHLIGHT_ATTR);
   }, [ref, scopeId, markup, target]);
 }
 
@@ -86,12 +187,14 @@ interface BadgesProps {
   bindings: SvgBindingConfig[];
   targets: SvgTarget[];
   frames?: DataFrame[];
+  /** Element pixels per screen pixel, see useScreenScale */
+  scale?: number;
 }
 
 type Positions = Record<string, { left: number; top: number }>;
 
 /** Labels each bound shape with the fields, queries and current values that drive it. */
-export function BindingBadges({ containerRef, scopeId, markup, bindings, targets, frames }: BadgesProps) {
+export function BindingBadges({ containerRef, scopeId, markup, bindings, targets, frames, scale = 1 }: BadgesProps) {
   const styles = useStyles2(getStyles);
   const theme = useTheme2();
   const [positions, setPositions] = useState<Positions>({});
@@ -125,7 +228,11 @@ export function BindingBadges({ containerRef, scopeId, markup, bindings, targets
         }
         const missing = status.properties.some(({ source }) => source && !source.found);
         return (
-          <div key={index} className={cx(styles.badge, missing && styles.problem)} style={position}>
+          <div
+            key={index}
+            className={cx(styles.badge, missing && styles.problem)}
+            style={{ ...position, transform: scale === 1 ? undefined : `scale(${scale})` }}
+          >
             {status.properties.map(({ property, source, fixed }) => (
               <div key={property} className={styles.line}>
                 {property !== 'text' && (
@@ -184,6 +291,7 @@ const getStyles = (theme: GrafanaTheme2) => ({
   }),
   badge: css({
     position: 'absolute',
+    transformOrigin: '0 0',
     padding: theme.spacing(0.25, 0.5),
     background: theme.colors.background.primary,
     border: `1px solid ${theme.colors.border.medium}`,

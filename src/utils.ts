@@ -96,12 +96,7 @@ export function getElementTypesOptions(items: CanvasElementItem[], current: stri
   return selectables;
 }
 
-export function onAddItem(
-  sel: SelectableValue<string>,
-  rootLayer: FrameState | undefined,
-  anchorPoint?: AnchorPoint,
-  initialOptions?: Partial<CanvasElementOptions>
-) {
+export function onAddItem(sel: SelectableValue<string>, rootLayer: FrameState | undefined, anchorPoint?: AnchorPoint) {
   const newItem = canvasElementRegistry.getIfExists(sel.value) ?? notFoundItem;
   const newElementOptions: CanvasElementOptions = {
     ...newItem.getNewOptions(),
@@ -115,14 +110,6 @@ export function onAddItem(
 
   if (newItem.defaultSize) {
     newElementOptions.placement = { ...newElementOptions.placement, ...newItem.defaultSize };
-  }
-
-  if (initialOptions?.config) {
-    newElementOptions.config = { ...newElementOptions.config, ...initialOptions.config };
-  }
-
-  if (initialOptions?.placement) {
-    newElementOptions.placement = { ...newElementOptions.placement, ...initialOptions.placement };
   }
 
   if (rootLayer) {
@@ -448,7 +435,7 @@ export function applyStyles(styles: React.CSSProperties, target: HTMLDivElement)
 export function removeStyles(styles: React.CSSProperties, target: HTMLDivElement) {
   for (const key in styles) {
     // TypeScript can't verify key is valid CSSStyleDeclaration property at compile time
-     
+
     target.style[key as any] = '';
   }
 }

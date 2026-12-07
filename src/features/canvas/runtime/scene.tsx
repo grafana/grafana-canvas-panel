@@ -32,16 +32,13 @@ import { CanvasContextMenu } from '../../../components/CanvasContextMenu';
 import { CanvasTooltip } from '../../../components/CanvasTooltip';
 import { Connections } from '../../../components/connections/Connections';
 import { Connections2 } from '../../../components/connections/Connections2';
-import { isPanZoomEnabled, isSvgElementEnabled } from '../../../featureFlags';
+import { isPanZoomEnabled } from '../../../featureFlags';
 import { type Options } from '../../../panelcfg.gen';
 import { type AnchorPoint, type CanvasTooltipPayload } from '../../../types';
-import { onAddItem } from '../../../utils';
 
 import { type CanvasPanel } from '../../../CanvasPanel';
 import { isInfinityActionWithAuth } from '../../actions/utils';
 
-import { getSvgElementOptions, isSvgFile, prepareSvgImport, SVG_ELEMENT_TYPE } from '../elements/svg/importSvg';
-import { describeFileTooLarge, SVG_MAX_FILE_BYTES } from '../elements/svg/svgSize';
 import { type CanvasFrameOptions } from '../frame';
 import { DEFAULT_CANVAS_ELEMENT_CONFIG } from '../registry';
 
@@ -367,63 +364,6 @@ export class Scene {
     }
   };
 
-  onFileDragOver = (event: React.DragEvent) => {
-    if (this.isEditingEnabled && isSvgElementEnabled() && event.dataTransfer.types.includes('Files')) {
-      event.preventDefault();
-      event.dataTransfer.dropEffect = 'copy';
-    }
-  };
-
-  onFileDrop = async (event: React.DragEvent) => {
-    const file = Array.from(event.dataTransfer.files).find(isSvgFile);
-    if (!this.isEditingEnabled || !isSvgElementEnabled() || !file) {
-      return;
-    }
-    event.preventDefault();
-    event.stopPropagation();
-
-    const appEvents = getAppEvents() as unknown as LegacyEmitter;
-    if (file.size > SVG_MAX_FILE_BYTES) {
-      appEvents.emit(AppEvents.alertError, [file.name, describeFileTooLarge(file.size)]);
-      return;
-    }
-
-    const anchor = this.toScenePoint(event.clientX, event.clientY);
-    const result = prepareSvgImport(await file.text());
-    if (!result.ok) {
-      appEvents.emit(AppEvents.alertError, [file.name, result.error]);
-      return;
-    }
-    if (result.warning) {
-      appEvents.emit(AppEvents.alertWarning, [file.name, result.warning]);
-    }
-    const options = getSvgElementOptions(result.content);
-
-    const { width = 0, height = 0 } = options.placement ?? {};
-    onAddItem(
-      { value: SVG_ELEMENT_TYPE },
-      this.root,
-      {
-        x: Math.max(0, anchor.x - width / 2),
-        y: Math.max(0, anchor.y - height / 2),
-      },
-      options
-    );
-  };
-
-  private toScenePoint(clientX: number, clientY: number): AnchorPoint {
-    if (this.div) {
-      const rect = this.div.getBoundingClientRect();
-      return { x: (clientX - rect.left) / this.scale, y: (clientY - rect.top) / this.scale };
-    }
-    if (this.viewportDiv) {
-      const rect = this.viewportDiv.getBoundingClientRect();
-      const zoom = this.infiniteViewer?.getZoom() ?? 1;
-      return { x: (clientX - rect.left) / zoom, y: (clientY - rect.top) / zoom };
-    }
-    return { x: 0, y: 0 };
-  }
-
   fitContent = (scene: Scene, zoomToContent: boolean) => {
     const { root, viewerDiv, infiniteViewer } = scene;
     if (zoomToContent && root.div && infiniteViewer && viewerDiv) {
@@ -472,14 +412,7 @@ export class Scene {
     );
 
     return isPanZoomEnabled() ? (
-      <div
-        className={this.styles.viewer}
-        ref={this.setViewerRef}
-        key={this.revId}
-        data-testid="canvas-scene-wrapper"
-        onDragOver={this.onFileDragOver}
-        onDrop={this.onFileDrop}
-      >
+      <div className={this.styles.viewer} ref={this.setViewerRef} key={this.revId} data-testid="canvas-scene-wrapper">
         <div
           className={this.styles.viewport}
           ref={this.setViewportRef}
@@ -496,8 +429,6 @@ export class Scene {
         style={this.style}
         ref={this.setRef}
         data-testid="canvas-scene"
-        onDragOver={this.onFileDragOver}
-        onDrop={this.onFileDrop}
       >
         {sceneDiv}
       </div>

@@ -114,6 +114,52 @@ describe('SvgBindingsEditor', () => {
     expect(svgInspectorState.getValue().focused).toBeUndefined();
   });
 
+  it('keeps the add buttons above the bindings and adds new bindings at the top', () => {
+    const { onChange } = renderEditor([{ target: 'checkout', fill: { fixed: 'red' } }]);
+
+    const addButton = screen.getByRole('button', { name: 'Add shape binding' });
+    const firstBinding = screen.getByTestId('svg-binding-status');
+    expect(addButton.compareDocumentPosition(firstBinding) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    fireEvent.click(addButton);
+    expect(onChange).toHaveBeenCalledWith([{}, { target: 'checkout', fill: { fixed: 'red' } }]);
+  });
+
+  it('keeps a shape picked in the diagram at the top while it is edited', () => {
+    renderEditor([
+      { target: 'checkout', fill: { fixed: 'red' } },
+      { target: 'db', stroke: { fixed: 'blue' } },
+    ]);
+    const statuses = () => screen.getAllByTestId('svg-binding-status');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Pick from diagram' }));
+    act(() => svgShapePicked.next({ request: 'new', target: 'db' }));
+    expect(statuses()[0]).toHaveTextContent('Stroke');
+
+    // Working in another card does not move anything under the pointer.
+    fireEvent.mouseDown(statuses()[1].parentElement!);
+    expect(statuses()[0]).toHaveTextContent('Stroke');
+
+    fireEvent.pointerDown(document.body);
+    expect(statuses()[0]).toHaveTextContent('Fill');
+  });
+
+  it('lists the bindings of the shape under the pointer first while picking', () => {
+    renderEditor([
+      { target: 'checkout', fill: { fixed: 'red' } },
+      { target: 'db', stroke: { fixed: 'blue' } },
+    ]);
+    const firstStatus = () => screen.getAllByTestId('svg-binding-status')[0].textContent;
+
+    expect(firstStatus()).toContain('Fill');
+
+    act(() => updateSvgInspector({ pick: 'new', hovered: 'db' }));
+    expect(firstStatus()).toContain('Stroke');
+
+    act(() => updateSvgInspector({ hovered: undefined }));
+    expect(firstStatus()).toContain('Fill');
+  });
+
   it('adds a binding for a shape picked in the diagram', () => {
     const { onChange } = renderEditor([{ target: 'checkout', fill: { fixed: 'red' } }]);
 
@@ -121,8 +167,30 @@ describe('SvgBindingsEditor', () => {
     expect(svgInspectorState.getValue().pick).toBe('new');
 
     act(() => svgShapePicked.next({ request: 'new', target: 'db' }));
-    expect(onChange).toHaveBeenCalledWith([{ target: 'checkout', fill: { fixed: 'red' } }, { target: 'db' }]);
+    expect(onChange).toHaveBeenCalledWith([{ target: 'db' }, { target: 'checkout', fill: { fixed: 'red' } }]);
     expect(svgInspectorState.getValue().focused).toBe('db');
+  });
+
+  it('focuses the existing binding instead of adding a duplicate when the picked shape is already bound', () => {
+    const { onChange } = renderEditor([
+      { target: 'checkout', fill: { fixed: 'red' } },
+      { target: 'db', fill: { fixed: 'blue' } },
+    ]);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Pick from diagram' }));
+    act(() => svgShapePicked.next({ request: 'new', target: 'db' }));
+
+    expect(onChange).not.toHaveBeenCalled();
+    expect(svgInspectorState.getValue().focused).toBe('db');
+  });
+
+  it('ignores picks it did not start, so a second editor cannot add the binding twice', () => {
+    const { onChange } = renderEditor([{ target: 'checkout', fill: { fixed: 'red' } }]);
+
+    act(() => updateSvgInspector({ pick: 'new' }));
+    act(() => svgShapePicked.next({ request: 'new', target: 'db' }));
+
+    expect(onChange).not.toHaveBeenCalled();
   });
 
   it('retargets an existing binding with a picked shape', () => {
@@ -135,13 +203,29 @@ describe('SvgBindingsEditor', () => {
     expect(onChange).toHaveBeenCalledWith([{ target: 'db', fill: { fixed: 'red' } }]);
   });
 
-  it('cancels picking with Escape', () => {
-    renderEditor([]);
+  it('clears the active binding, highlight and pick when clicking outside the editor', () => {
+    renderEditor([{ target: 'checkout', fill: { fixed: 'red' } }]);
 
-    act(() => updateSvgInspector({ pick: 'new' }));
-    fireEvent.keyDown(window, { key: 'Escape' });
+    act(() => updateSvgInspector({ focused: 'checkout', highlight: 'checkout', pick: 0 }));
+    fireEvent.pointerDown(document.body);
 
-    expect(svgInspectorState.getValue().pick).toBeUndefined();
+    expect(svgInspectorState.getValue()).toMatchObject({ focused: undefined, highlight: undefined, pick: undefined });
+  });
+
+  it('keeps the active binding when clicking in the editor or in a menu it opened', () => {
+    const portal = document.createElement('div');
+    portal.id = 'grafana-portal-container';
+    const menuItem = document.createElement('button');
+    portal.appendChild(menuItem);
+    document.body.appendChild(portal);
+    renderEditor([{ target: 'checkout', fill: { fixed: 'red' } }]);
+
+    act(() => updateSvgInspector({ focused: 'checkout' }));
+    fireEvent.pointerDown(screen.getByTestId('svg-binding-status'));
+    fireEvent.pointerDown(menuItem);
+
+    expect(svgInspectorState.getValue().focused).toBe('checkout');
+    portal.remove();
   });
 
   it('stops highlighting and picking when the editor closes', () => {

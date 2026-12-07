@@ -18,7 +18,17 @@ import { getActiveTarget, svgInspectorState } from './inspector';
 import { getSvgInfo, prepareSvgMarkup, SCOPE_ATTR, SvgFit } from './sanitize';
 import { SvgBindingsEditor } from './SvgBindingsEditor';
 import { SvgContentEditor } from './SvgContentEditor';
-import { BindingBadges, HIGHLIGHT_ATTR, useShapeHighlight, useShapePicker } from './SvgInspectorOverlay';
+import {
+  BindingBadges,
+  BOUND_ATTR,
+  HIGHLIGHT_ATTR,
+  useBoundMarkers,
+  useScreenScale,
+  useShapeHighlight,
+  useShapePicker,
+} from './SvgInspectorOverlay';
+
+const GLOW_UNIT_VAR = '--svg-glow-unit';
 
 export interface SvgBindingConfig {
   /** draw.io cell ID (data-cell-id) or SVG element ID */
@@ -76,8 +86,15 @@ function SvgDisplay({ data, config, isSelected }: CanvasElementProps<SvgConfig, 
   const inspecting = enabled && isEditing && Boolean(isSelected);
   const pickRequest = inspecting ? inspector.pick : undefined;
   const hovered = useShapePicker(containerRef, scopeId, markup, pickRequest);
+  const screenScale = useScreenScale(containerRef, inspecting);
   const activeTarget = inspecting ? getActiveTarget(inspector) : undefined;
   useShapeHighlight(containerRef, scopeId, markup, inspecting ? (hovered ?? activeTarget) : undefined);
+  useBoundMarkers(
+    containerRef,
+    scopeId,
+    markup,
+    pickRequest !== undefined ? (config?.bindings ?? []).flatMap((binding) => binding.target ?? []) : undefined
+  );
   const badgeBindings = inspector.showAllBadges
     ? (config?.bindings ?? [])
     : (config?.bindings ?? []).filter((binding) => activeTarget && binding.target === activeTarget);
@@ -96,10 +113,7 @@ function SvgDisplay({ data, config, isSelected }: CanvasElementProps<SvgConfig, 
   if (!markup) {
     return (
       <div className={styles.placeholder}>
-        {t(
-          'canvas.svg-element.placeholder',
-          'Drop an SVG or draw.io export here, or upload one in the element options'
-        )}
+        {t('canvas.svg-element.placeholder', 'Upload an SVG or draw.io export in the element options')}
       </div>
     );
   }
@@ -111,10 +125,13 @@ function SvgDisplay({ data, config, isSelected }: CanvasElementProps<SvgConfig, 
         ref={containerRef}
         className={cx(styles.container, picking && styles.picking)}
         // Links inside the diagram would otherwise navigate while elements are being selected.
-        style={{
-          colorScheme: theme.isDark ? 'dark' : 'light',
-          pointerEvents: isEditing && !picking ? 'none' : undefined,
-        }}
+        style={
+          {
+            colorScheme: theme.isDark ? 'dark' : 'light',
+            pointerEvents: isEditing && !picking ? 'none' : undefined,
+            [GLOW_UNIT_VAR]: screenScale.diagram,
+          } as React.CSSProperties
+        }
         {...{ [SCOPE_ATTR]: scopeId }}
         dangerouslySetInnerHTML={innerHtml}
       />
@@ -126,6 +143,7 @@ function SvgDisplay({ data, config, isSelected }: CanvasElementProps<SvgConfig, 
           bindings={badgeBindings}
           targets={getSvgInfo(content).targets}
           frames={scene?.data?.series}
+          scale={screenScale.element}
         />
       )}
     </div>
@@ -147,8 +165,15 @@ const getStyles = (theme: GrafanaTheme2) => ({
     '& > svg': {
       display: 'block',
     },
+    // Glow sizes are in diagram units, scaled to stay the same on screen at any zoom. The highlight
+    // rule comes after the bound rule so the shape being hovered or edited stands out.
+    [`& [${BOUND_ATTR}]`]: {
+      filter: `drop-shadow(0 0 calc(1.5px * var(${GLOW_UNIT_VAR}, 1)) ${theme.colors.primary.border})`,
+    },
     [`& [${HIGHLIGHT_ATTR}]`]: {
-      filter: `drop-shadow(0 0 2px ${theme.colors.primary.main}) drop-shadow(0 0 6px ${theme.colors.primary.main})`,
+      filter: [2, 6]
+        .map((px) => `drop-shadow(0 0 calc(${px}px * var(${GLOW_UNIT_VAR}, 1)) ${theme.colors.primary.main})`)
+        .join(' '),
     },
   }),
   picking: css({

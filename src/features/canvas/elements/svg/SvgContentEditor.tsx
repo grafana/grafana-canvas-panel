@@ -27,10 +27,10 @@ import {
 } from '@grafana/ui';
 import { FieldNamePicker } from '../../../../core/MatchersUI/FieldNamePicker';
 
-import { getBindingStatus, getProcessedFrames } from './bindingStatus';
+import { findUnmatchedBindings, getBindingStatus, getProcessedFrames } from './bindingStatus';
 import { prepareSvgImport, resizeElementToSvg } from './importSvg';
 import { buildMarkupDecorations } from './markupDecorations';
-import { getSvgInfo, type SvgInfo } from './sanitize';
+import { getSvgInfo, type SvgInfo, type SvgTarget } from './sanitize';
 import { type SvgBindingConfig, type SvgEditorSettings } from './svg';
 import {
   checkSvgSize,
@@ -82,20 +82,28 @@ export function SvgContentEditor({ value, onChange, context, item }: Props) {
   });
 
   const size = useMemo(() => checkSvgSize(fixed), [fixed]);
+  const [replaceNotice, setReplaceNotice] = useState<ReplaceNotice>();
 
-  const onFileLoad = useCallback(
-    (raw: string | ArrayBuffer | null) => {
-      const result = prepareSvgImport(typeof raw === 'string' ? raw : '');
-      if (!result.ok) {
-        setError(result.error);
-        return;
-      }
-      setError(undefined);
+  const saveContent = (next: string) => {
+    setError(undefined);
+    setReplaceNotice(
+      fixed && bindings.length ? describeReplacement(bindings, info.targets, getSvgInfo(next).targets) : undefined
+    );
+    onChange({ ...value, mode: TextDimensionMode.Fixed, fixed: next });
+  };
+
+  const onFileLoad = (raw: string | ArrayBuffer | null) => {
+    const result = prepareSvgImport(typeof raw === 'string' ? raw : '');
+    if (!result.ok) {
+      setError(result.error);
+      return;
+    }
+    // A replacement diagram keeps the element's placement; only a first upload takes the diagram's size.
+    if (!fixed) {
       resizeElementToSvg(item.settings?.element, result.content);
-      onChange({ ...value, mode: TextDimensionMode.Fixed, fixed: result.content });
-    },
-    [item.settings?.element, onChange, value]
-  );
+    }
+    saveContent(result.content);
+  };
 
   const onFileRejected = useCallback((rejections: Array<{ file: File }>) => {
     const file = rejections[0]?.file;
@@ -115,8 +123,7 @@ export function SvgContentEditor({ value, onChange, context, item }: Props) {
       setError(describeSizeProblem(nextSize));
       return;
     }
-    setError(undefined);
-    onChange({ ...value, mode: TextDimensionMode.Fixed, fixed: next });
+    saveContent(next);
   };
 
   const modeOptions = [
@@ -174,6 +181,13 @@ export function SvgContentEditor({ value, onChange, context, item }: Props) {
           </FileDropzone>
 
           {error && <Alert severity="error" title={error} />}
+          {replaceNotice && (
+            <Alert
+              severity={replaceNotice.severity}
+              title={replaceNotice.text}
+              onRemove={() => setReplaceNotice(undefined)}
+            />
+          )}
           {fixed && size.level !== 'ok' && (
             <Alert severity={size.level === 'blocked' ? 'error' : 'warning'} title={describeSizeProblem(size)} />
           )}
@@ -225,6 +239,50 @@ export function SvgContentEditor({ value, onChange, context, item }: Props) {
       )}
     </Stack>
   );
+}
+
+interface ReplaceNotice {
+  severity: 'success' | 'warning';
+  text: string;
+}
+
+const MAX_LISTED_SHAPES = 5;
+
+/** Tells the user whether their bindings survived a diagram replacement, naming shapes by their old labels. */
+function describeReplacement(
+  bindings: SvgBindingConfig[],
+  oldTargets: SvgTarget[],
+  newTargets: SvgTarget[]
+): ReplaceNotice {
+  const unmatched = findUnmatchedBindings(bindings, newTargets);
+  if (!unmatched.length) {
+    return {
+      severity: 'success',
+      text: t('canvas.svg-element.replace-kept', 'Every binding still matches a shape in the new diagram.'),
+    };
+  }
+
+  const labels = Array.from(
+    new Set(
+      unmatched.map((binding) => oldTargets.find((target) => target.id === binding.target)?.label || binding.target!)
+    )
+  );
+  const listed = labels.slice(0, MAX_LISTED_SHAPES).join(', ');
+  const shapes =
+    labels.length > MAX_LISTED_SHAPES
+      ? t('canvas.svg-element.replace-more', '{{listed}} and {{rest}} more', {
+          listed,
+          rest: labels.length - MAX_LISTED_SHAPES,
+        })
+      : listed;
+  return {
+    severity: 'warning',
+    text: t(
+      'canvas.svg-element.replace-unmatched',
+      'Not found in the new diagram: {{shapes}}. Pick new shapes for these bindings below.',
+      { shapes }
+    ),
+  };
 }
 
 function describeSvg(info: SvgInfo, size: SvgSizeReport): string {

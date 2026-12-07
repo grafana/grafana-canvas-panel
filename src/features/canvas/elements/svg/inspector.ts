@@ -10,6 +10,8 @@ export interface SvgInspectorState {
   highlight?: string;
   /** Target of the binding whose inputs have focus, so it stays active while typing */
   focused?: string;
+  /** Shape under the pointer on the canvas while picking */
+  hovered?: string;
   pick?: PickRequest;
   showAllBadges: boolean;
 }

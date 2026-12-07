@@ -81,6 +81,12 @@ export function getBindingStatus(
   return { target: binding.target, targetFound: Boolean(match), targetLabel: match?.label, properties, problems };
 }
 
+/** Bindings whose shape is not among the given targets, e.g. after the diagram was replaced. */
+export function findUnmatchedBindings(bindings: SvgBindingConfig[], targets: SvgTarget[]): SvgBindingConfig[] {
+  const ids = new Set(targets.map((target) => target.id));
+  return bindings.filter((binding) => binding.target && !ids.has(binding.target));
+}
+
 /**
  * The options pane receives raw query frames; the canvas scene holds frames with field config
  * (units, decimals, thresholds) applied, which is what bindings actually render.

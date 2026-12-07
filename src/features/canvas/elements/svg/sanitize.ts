@@ -131,6 +131,7 @@ export function slimSvg(raw: string): string {
     return raw;
   }
   root.removeAttribute('content');
+  removeLabelFallbacks(root);
 
   const removable: Node[] = [];
   const walker = xml.createTreeWalker(root, NodeFilter.SHOW_COMMENT | NodeFilter.SHOW_TEXT);
@@ -142,6 +143,22 @@ export function slimSvg(raw: string): string {
   removable.forEach((node) => node.parentNode?.removeChild(node));
 
   return new XMLSerializer().serializeToString(root);
+}
+
+/**
+ * draw.io puts each HTML label in a <switch> with a fallback for viewers without foreignObject
+ * support: plain <text>, or in recent versions a PNG of the label (several KB each). Browsers always
+ * render the foreignObject, so the fallbacks and the global "Text is not SVG" notice are never seen.
+ */
+function removeLabelFallbacks(root: Element) {
+  for (const sw of Array.from(root.getElementsByTagName('*')).filter((el) => tagName(el) === 'switch')) {
+    const children = Array.from(sw.children);
+    if (children.some((child) => tagName(child) === 'foreignobject')) {
+      children.filter((child) => tagName(child) !== 'foreignobject').forEach((child) => child.remove());
+    } else if (normalizeText(sw.textContent ?? '') === DRAWIO_FO_WARNING) {
+      sw.remove();
+    }
+  }
 }
 
 /** Whitespace in text, styles and HTML labels can be visible, so only drop it between SVG shapes. */

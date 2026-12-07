@@ -1,7 +1,7 @@
 import { createTheme, type DataFrame, FieldType, getDisplayProcessor, toDataFrame } from '@grafana/data';
 import { TextDimensionMode } from '@grafana/schema';
 
-import { describeSource, getBindingStatus } from './bindingStatus';
+import { describeSource, findUnmatchedBindings, getBindingStatus } from './bindingStatus';
 import { type SvgTarget } from './sanitize';
 
 const theme = createTheme();
@@ -95,6 +95,14 @@ describe('getBindingStatus', () => {
 
   it('flags bindings without a shape or any property', () => {
     expect(getBindingStatus({}, frames, targets).problems).toEqual(['No shape picked', 'Nothing is bound yet']);
+  });
+});
+
+describe('findUnmatchedBindings', () => {
+  it('returns bindings whose shape is not in the diagram, ignoring bindings without a shape', () => {
+    const missing = { target: 'gone', fill: { fixed: 'red' } };
+
+    expect(findUnmatchedBindings([{ target: 'checkout' }, missing, {}], targets)).toEqual([missing]);
   });
 });
 

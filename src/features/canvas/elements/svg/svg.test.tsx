@@ -18,8 +18,9 @@ jest.mock('../../../../featureFlags', () => ({
 }));
 
 import { svgInspectorState, svgShapePicked, updateSvgInspector } from './inspector';
-import { SvgFit } from './sanitize';
+import { prepareSvgMarkup, SvgFit } from './sanitize';
 import { type SvgConfig, type SvgData, svgItem } from './svg';
+import { BindingBadges, measureScreenScale } from './SvgInspectorOverlay';
 
 const drawioSample = readFileSync(join(__dirname, 'testdata', 'drawio-sample.svg'), 'utf8');
 const SvgDisplay = svgItem.display;
@@ -51,7 +52,7 @@ describe('SvgDisplay', () => {
     const { container, getByText } = render(
       <SvgDisplay config={{}} data={{ content: '', fit: SvgFit.Contain, bindings: [] }} />
     );
-    expect(getByText(/Drop an SVG or draw.io export here/)).toBeInTheDocument();
+    expect(getByText(/Upload an SVG or draw.io export in the element options/)).toBeInTheDocument();
     expect(container.querySelector('svg')).toBeNull();
   });
 
@@ -75,6 +76,36 @@ describe('SvgDisplay', () => {
   it('follows the Grafana theme for draw.io adaptive colors', () => {
     const { container } = render(<SvgDisplay config={{}} data={data} />);
     expect((container.querySelector('[data-svg-scope]') as HTMLElement).style.colorScheme).toBe('dark');
+  });
+});
+
+describe('measureScreenScale', () => {
+  function zoomedDiagram({ zoom, viewBox, svgSize }: { zoom: number; viewBox: string; svgSize: [number, number] }) {
+    const container = document.createElement('div');
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('viewBox', viewBox);
+    container.appendChild(svg);
+    Object.defineProperty(container, 'offsetWidth', { value: 200 });
+    container.getBoundingClientRect = () => ({ width: 200 * zoom, height: 100 * zoom }) as DOMRect;
+    svg.getBoundingClientRect = () => ({ width: svgSize[0], height: svgSize[1] }) as DOMRect;
+    return container;
+  }
+
+  it('reports element pixels per screen pixel under canvas zoom', () => {
+    const container = zoomedDiagram({ zoom: 4, viewBox: '0 0 200 100', svgSize: [800, 400] });
+
+    expect(measureScreenScale(container).element).toBe(0.25);
+  });
+
+  it('accounts for the diagram being fitted into the element', () => {
+    // A 1000-unit-wide diagram contained in 800 screen pixels: 1.25 units per pixel.
+    const container = zoomedDiagram({ zoom: 4, viewBox: '0 0 1000 100', svgSize: [800, 400] });
+
+    expect(measureScreenScale(container).diagram).toBe(1.25);
+  });
+
+  it('assumes no scaling before the element is laid out', () => {
+    expect(measureScreenScale(null)).toEqual({ element: 1, diagram: 1 });
   });
 });
 
@@ -106,8 +137,16 @@ describe('SvgDisplay inspector', () => {
     );
   }
 
-  const highlighted = (container: HTMLElement) =>
-    Array.from(container.querySelectorAll('[data-svg-highlight]')).map((el) => el.getAttribute('data-cell-id'));
+  /** Cells whose own shapes or label carry the marker. */
+  const markedCells = (container: HTMLElement, attr: string) =>
+    Array.from(
+      new Set(
+        Array.from(container.querySelectorAll(`[${attr}]`)).map((el) =>
+          el.closest('[data-cell-id]')?.getAttribute('data-cell-id')
+        )
+      )
+    );
+  const highlighted = (container: HTMLElement) => markedCells(container, 'data-svg-highlight');
 
   beforeEach(() => {
     mockIsSvgElementEnabled.mockReturnValue(true);
@@ -128,6 +167,14 @@ describe('SvgDisplay inspector', () => {
 
     act(() => updateSvgInspector({ focused: undefined }));
     expect(highlighted(container)).toEqual([]);
+  });
+
+  it('highlights a container without lighting up the cells inside it', () => {
+    const { container } = renderEditing();
+
+    act(() => updateSvgInspector({ highlight: 'cluster' }));
+
+    expect(highlighted(container)).toEqual(['cluster']);
   });
 
   it('only inspects the selected element', () => {
@@ -154,6 +201,25 @@ describe('SvgDisplay inspector', () => {
     expect(badges).not.toHaveTextContent('Stroke');
   });
 
+  it('counter-scales badges so they keep their size on screen when the canvas is zoomed', () => {
+    const diagram = document.createElement('div');
+    // Test-only: a rendered diagram for the badges to measure.
+    diagram.innerHTML = prepareSvgMarkup(drawioSample, 's1');
+    const { getByTestId } = render(
+      <BindingBadges
+        containerRef={{ current: diagram }}
+        scopeId="s1"
+        markup=""
+        bindings={[{ target: 'checkout', fill: { fixed: 'red' } }]}
+        targets={[{ id: 'checkout', label: 'Checkout', kind: 'cell', meta: {} }]}
+        scale={0.25}
+      />
+    );
+
+    const badge = getByTestId('svg-binding-badges').firstElementChild as HTMLElement;
+    expect(badge.style.transform).toBe('scale(0.25)');
+  });
+
   it('labels every binding when all badges are switched on', () => {
     const { getByTestId } = renderEditing();
 
@@ -175,6 +241,30 @@ describe('SvgDisplay inspector', () => {
     expect(picked).toHaveBeenCalledWith({ request: 'new', target: 'api' });
     expect(svgInspectorState.getValue().pick).toBeUndefined();
     subscription.unsubscribe();
+  });
+
+  it('marks bound shapes while picking, and only then', () => {
+    const { container } = renderEditing();
+    const bound = () => markedCells(container, 'data-svg-bound');
+
+    expect(bound()).toEqual([]);
+
+    act(() => updateSvgInspector({ pick: 'new' }));
+    expect(bound()).toEqual(expect.arrayContaining(['checkout', 'db']));
+
+    act(() => updateSvgInspector({ pick: undefined }));
+    expect(bound()).toEqual([]);
+  });
+
+  it('shares the shape under the pointer while picking so the editor can list its bindings first', () => {
+    const { container } = renderEditing();
+
+    act(() => updateSvgInspector({ pick: 'new' }));
+    fireEvent.pointerOver(container.querySelector('[data-cell-id="db"] text')!);
+    expect(svgInspectorState.getValue().hovered).toBe('db');
+
+    act(() => updateSvgInspector({ pick: undefined }));
+    expect(svgInspectorState.getValue().hovered).toBeUndefined();
   });
 
   it('keeps clicks from reaching the canvas selection while picking', () => {
