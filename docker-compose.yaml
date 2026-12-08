@@ -31,7 +31,7 @@ services:
       GF_AUTH_LOGIN_COOKIE_NAME: grafana_session_${GRAFANA_PORT:-3000}
       # Pass through from the shell, e.g. GF_FEATURE_TOGGLES_ENABLE=foo npm run server
       # vizActionsAuth lets action editors pick an Infinity datasource as the connection.
-      # canvas.svgElement enables the SVG / draw.io element used by the draw.io import dashboard.
+      # canvas.svgElement enables the SVG / draw.io element used by the draw.io demo dashboards.
       GF_FEATURE_TOGGLES_ENABLE: ${GF_FEATURE_TOGGLES_ENABLE:-vizActionsAuth,canvas.svgElement}
       # Infinity backs the action ConnectionPicker e2e test.
       GF_PLUGINS_PREINSTALL_SYNC: yesoreyeram-infinity-datasource
