@@ -21,3 +21,17 @@ global.MessageChannel = class {
     this.port2 = channel.port2;
   }
 };
+
+// jsdom 20 has no constructable stylesheets, so parse through a <style> element instead. Its CSS
+// parser is not a browser's (it rejects CSS escapes outright), so CSS escaping behavior is covered
+// by the Playwright tests rather than unit tests.
+if (typeof CSSStyleSheet.prototype.replaceSync !== 'function') {
+  CSSStyleSheet.prototype.replaceSync = function (text) {
+    const style = document.createElement('style');
+    style.textContent = text;
+    document.head.appendChild(style);
+    const rules = style.sheet ? Array.from(style.sheet.cssRules) : [];
+    style.remove();
+    Object.defineProperty(this, 'cssRules', { value: rules, configurable: true });
+  };
+}

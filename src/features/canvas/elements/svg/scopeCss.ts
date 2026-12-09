@@ -1,23 +1,28 @@
 type IdRenamer = (id: string) => string | undefined;
 
-interface CssBlock {
-  prelude: string;
-  body?: string;
-}
-
-const NESTED_AT_RULES = new Set(['media', 'supports', 'container', 'layer']);
-const OPAQUE_AT_RULES = new Set(['keyframes', '-webkit-keyframes', 'font-face', 'property', 'counter-style']);
-const URL_REF = /url\(\s*(['"]?)#([^'")\s]+)\1\s*\)/g;
+// Only plain ids are renamed, so a renamed id can never break out of the url() string it lands in.
+const URL_REF = /url\(\s*(['"]?)#([\w.:-]+)\1\s*\)/g;
+const URL_TOKEN = /url\(\s*(['"]?)(.*?)\1\s*\)/gi;
+const REQUEST_FUNCTION = /(?:image-set|src)\(/i;
 
 /**
- * Restricts every selector in an inline SVG <style> to the given scope selector.
- * Inline SVG styles otherwise apply to the whole Grafana page.
+ * Restricts every selector in an inline SVG <style> to the given scope selector. Inline SVG
+ * styles otherwise apply to the whole Grafana page.
+ *
+ * The CSS is parsed by the browser instead of split by hand, so the rules that get scoped are
+ * exactly the rules the browser applies, escapes and url() tokens included. Anything that can reach
+ * past the diagram is dropped: @import, @font-face (font families are page-wide), other at-rules,
+ * and declarations that load anything but a #fragment or data: URL. The result is parsed again and
+ * discarded entirely if any rule ended up unscoped.
  */
 export function scopeCss(css: string, scope: string, renameId: IdRenamer): string {
-  return splitBlocks(stripComments(css))
-    .map((block) => scopeBlock(block, scope, renameId))
-    .filter(Boolean)
-    .join('\n');
+  const rules = parseRules(css);
+  if (!rules) {
+    return '';
+  }
+  const scoped = scopeRules(rules, scope, renameId).join('\n');
+  const reparsed = parseRules(scoped);
+  return reparsed && allScoped(reparsed, scope) ? scoped : '';
 }
 
 export function rewriteUrlRefs(value: string, renameId: IdRenamer): string {
@@ -27,33 +32,102 @@ export function rewriteUrlRefs(value: string, renameId: IdRenamer): string {
   });
 }
 
-function scopeBlock(block: CssBlock, scope: string, renameId: IdRenamer): string {
-  const { prelude, body } = block;
-  if (body === undefined) {
-    // Statement at-rules (@import, @charset, @namespace) can load external content or affect the page.
-    return '';
+function parseRules(css: string): CSSRule[] | undefined {
+  if (typeof CSSStyleSheet === 'undefined' || typeof CSSStyleSheet.prototype.replaceSync !== 'function') {
+    return undefined;
   }
+  try {
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync(css);
+    return Array.from(sheet.cssRules);
+  } catch {
+    return undefined;
+  }
+}
 
-  if (prelude.startsWith('@')) {
-    const name = /^@([\w-]+)/.exec(prelude)?.[1]?.toLowerCase() ?? '';
-    if (NESTED_AT_RULES.has(name)) {
-      return `${prelude}{${scopeCss(body, scope, renameId)}}`;
+function atRuleName(rule: CSSRule): string | undefined {
+  return /^@([\w-]+)/.exec(rule.cssText)?.[1]?.toLowerCase();
+}
+
+function isStyleRule(rule: CSSRule): rule is CSSStyleRule {
+  return 'selectorText' in rule && 'style' in rule;
+}
+
+function scopeRules(rules: CSSRule[], scope: string, renameId: IdRenamer): string[] {
+  const out: string[] = [];
+  for (const rule of rules) {
+    const name = atRuleName(rule);
+    if (!name) {
+      if (!isStyleRule(rule)) {
+        continue;
+      }
+      const selectors = splitTopLevel(rule.selectorText, ',')
+        .map((selector) => selector.trim())
+        .filter(Boolean)
+        .map((selector) => `${scope} ${renameSelectorIds(selector, renameId)}`);
+      const body = scopeDeclarations(rule.style, renameId);
+      if (selectors.length && body) {
+        out.push(`${selectors.join(', ')}{${body}}`);
+      }
+    } else if (name === 'media' || name === 'supports') {
+      const condition = name === 'media' ? (rule as CSSMediaRule).media.mediaText : (rule as CSSSupportsRule).conditionText;
+      const inner = scopeRules(Array.from((rule as CSSGroupingRule).cssRules), scope, renameId);
+      if (inner.length) {
+        out.push(`@${name} ${condition}{${inner.join('\n')}}`);
+      }
+    } else if (name === 'keyframes' || name === '-webkit-keyframes') {
+      const keyframes = rule as CSSKeyframesRule;
+      const frames = Array.from(keyframes.cssRules).map((frame) => {
+        const { keyText, style } = frame as CSSKeyframeRule;
+        return `${keyText}{${scopeDeclarations(style, renameId)}}`;
+      });
+      out.push(`@${name} ${CSS.escape(keyframes.name)}{${frames.join('')}}`);
     }
-    if (OPAQUE_AT_RULES.has(name)) {
-      return `${prelude}{${body}}`;
+  }
+  return out;
+}
+
+function scopeDeclarations(style: CSSStyleDeclaration, renameId: IdRenamer): string {
+  const declarations: string[] = [];
+  for (let i = 0; i < style.length; i++) {
+    const property = style[i];
+    const value = style.getPropertyValue(property);
+    if (loadsExternalResource(value)) {
+      continue;
     }
-    return '';
+    const important = style.getPropertyPriority(property) ? ' !important' : '';
+    declarations.push(`${property}: ${rewriteUrlRefs(value, renameId)}${important};`);
   }
+  return declarations.join(' ');
+}
 
-  const selectors = splitTopLevel(prelude, ',')
-    .map((selector) => selector.trim())
-    .filter(Boolean)
-    .map((selector) => `${scope} ${renameSelectorIds(selector, renameId)}`);
-
-  if (!selectors.length) {
-    return '';
+function loadsExternalResource(value: string): boolean {
+  if (REQUEST_FUNCTION.test(value)) {
+    return true;
   }
-  return `${selectors.join(', ')}{${rewriteUrlRefs(body, renameId)}}`;
+  for (const [, , target] of value.matchAll(URL_TOKEN)) {
+    const url = target.trim();
+    if (!url.startsWith('#') && !/^data:/i.test(url)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function allScoped(rules: CSSRule[], scope: string): boolean {
+  return rules.every((rule) => {
+    const name = atRuleName(rule);
+    if (!name) {
+      return (
+        isStyleRule(rule) &&
+        splitTopLevel(rule.selectorText, ',').every((selector) => selector.trim().startsWith(`${scope} `))
+      );
+    }
+    if (name === 'media' || name === 'supports') {
+      return allScoped(Array.from((rule as CSSGroupingRule).cssRules), scope);
+    }
+    return name === 'keyframes' || name === '-webkit-keyframes';
+  });
 }
 
 function renameSelectorIds(selector: string, renameId: IdRenamer): string {
@@ -61,10 +135,6 @@ function renameSelectorIds(selector: string, renameId: IdRenamer): string {
     const renamed = renameId(id);
     return renamed ? `#${renamed}` : match;
   });
-}
-
-function stripComments(css: string): string {
-  return css.replace(/\/\*[\s\S]*?\*\//g, '');
 }
 
 function skipString(text: string, start: number): number {
@@ -76,57 +146,6 @@ function skipString(text: string, start: number): number {
   return i + 1;
 }
 
-function findBlockEnd(text: string, open: number): number {
-  let depth = 0;
-  let i = open;
-  while (i < text.length) {
-    const ch = text[i];
-    if (ch === '"' || ch === "'") {
-      i = skipString(text, i);
-      continue;
-    }
-    if (ch === '{') {
-      depth++;
-    } else if (ch === '}') {
-      depth--;
-      if (depth === 0) {
-        return i;
-      }
-    }
-    i++;
-  }
-  return text.length;
-}
-
-function splitBlocks(css: string): CssBlock[] {
-  const blocks: CssBlock[] = [];
-  let start = 0;
-  let i = 0;
-  while (i < css.length) {
-    const ch = css[i];
-    if (ch === '"' || ch === "'") {
-      i = skipString(css, i);
-      continue;
-    }
-    if (ch === ';') {
-      const prelude = css.slice(start, i).trim();
-      if (prelude) {
-        blocks.push({ prelude });
-      }
-      start = ++i;
-      continue;
-    }
-    if (ch === '{') {
-      const end = findBlockEnd(css, i);
-      blocks.push({ prelude: css.slice(start, i).trim(), body: css.slice(i + 1, end) });
-      start = i = end + 1;
-      continue;
-    }
-    i++;
-  }
-  return blocks;
-}
-
 function splitTopLevel(text: string, separator: string): string[] {
   const parts: string[] = [];
   let depth = 0;
@@ -134,6 +153,10 @@ function splitTopLevel(text: string, separator: string): string[] {
   let i = 0;
   while (i < text.length) {
     const ch = text[i];
+    if (ch === '\\') {
+      i += 2;
+      continue;
+    }
     if (ch === '"' || ch === "'") {
       i = skipString(text, i);
       continue;
