@@ -35,6 +35,25 @@ describe('applySvgBindings', () => {
     outlines.forEach((path) => expect((path as SVGElement).style.getPropertyValue('fill')).toBe(''));
   });
 
+  it('reads paint set by class rules, not only attributes', () => {
+    // jsdom ignores <style> inside an SVG, so the class rule lives in a page stylesheet here.
+    const style = document.createElement('style');
+    style.textContent = '.outline { fill: none; stroke: #000 }';
+    document.head.appendChild(style);
+    const container = renderSvg(
+      `<svg xmlns="http://www.w3.org/2000/svg"><g data-cell-id="box"><rect class="outline" width="10" height="10"/></g></svg>`
+    );
+    document.body.appendChild(container);
+
+    applySvgBindings(container, [{ target: 'box', fill: 'red', stroke: 'orange' }], 's1');
+
+    const rect = container.querySelector('rect') as SVGElement;
+    expect(rect.style.getPropertyValue('fill')).toBe('');
+    expect(rect.style.getPropertyValue('stroke')).toBe('orange');
+    container.remove();
+    style.remove();
+  });
+
   it('colors edge strokes but skips the hidden hit-detection path', () => {
     const container = renderSvg(drawioSample);
     applySvgBindings(container, [{ target: 'Wq3kTz9-sLb1x-12', stroke: 'orange' }], 's1');

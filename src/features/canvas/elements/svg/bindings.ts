@@ -61,9 +61,11 @@ export function findTarget(container: Element, target: string, scopeId: string):
 
 /** Shapes drawn without a fill (edges) or stroke should keep it that way. */
 function hasPaint(el: Element, prop: 'fill' | 'stroke'): boolean {
-  const styleValue = (el as SVGElement).style?.getPropertyValue(prop);
-  const value = (styleValue || el.getAttribute(prop) || '').trim();
-  if (value === 'none' || value === 'transparent') {
+  // The computed value includes paint set by class rules in the diagram's <style>.
+  const computed = el.ownerDocument.defaultView?.getComputedStyle(el).getPropertyValue(prop);
+  const declared = (el as SVGElement).style?.getPropertyValue(prop) || el.getAttribute(prop);
+  const value = (computed || declared || '').trim();
+  if (value === 'none' || value === 'transparent' || value === 'rgba(0, 0, 0, 0)') {
     return false;
   }
   // SVG fills default to black but strokes default to none.
