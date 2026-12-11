@@ -55,8 +55,12 @@ describe('SvgBindingsEditor', () => {
       .mockReturnValue({ measureText: () => ({ width: 10 }) } as unknown as CanvasRenderingContext2D);
   });
 
+  beforeEach(() => {
+    act(() => updateSvgInspector({ canPick: true }));
+  });
+
   afterEach(() => {
-    act(() => svgInspectorState.next({ showAllBadges: false }));
+    act(() => svgInspectorState.next({ editorOpen: false, canPick: false, showAllBadges: false, hiddenBadges: [] }));
   });
 
   it('shows which field and query drive each binding, with the current value', () => {
@@ -203,6 +207,21 @@ describe('SvgBindingsEditor', () => {
     expect(onChange).toHaveBeenCalledWith([{ target: 'db', fill: { fixed: 'red' } }]);
   });
 
+  it('disables picking, with the reason, when the canvas is not editable', () => {
+    act(() => updateSvgInspector({ canPick: false }));
+    renderEditor([{ target: 'checkout', fill: { fixed: 'red' } }]);
+
+    const pickButton = screen.getByRole('button', { name: 'Pick from diagram' });
+    expect(pickButton).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(pickButton);
+    expect(svgInspectorState.getValue().pick).toBeUndefined();
+
+    const retarget = screen.getByRole('button', {
+      name: 'Turn on inline editing in the Canvas options to pick shapes',
+    });
+    expect(retarget).toBeDisabled();
+  });
+
   it('clears the active binding, highlight and pick when clicking outside the editor', () => {
     renderEditor([{ target: 'checkout', fill: { fixed: 'red' } }]);
 
@@ -228,12 +247,35 @@ describe('SvgBindingsEditor', () => {
     portal.remove();
   });
 
-  it('stops highlighting and picking when the editor closes', () => {
+  it('hides and shows the badge of the binding being edited from its card', () => {
+    renderEditor([
+      { target: 'checkout', fill: { fixed: 'red' } },
+      { target: 'db', fill: { fixed: 'blue' } },
+    ]);
+    const hideButton = () => screen.getByRole('button', { name: 'Hide the badge for this binding on the canvas' });
+
+    expect(screen.queryByRole('button', { name: 'Hide the badge for this binding on the canvas' })).toBeNull();
+
+    act(() => updateSvgInspector({ focused: 'db' }));
+    fireEvent.click(hideButton());
+    expect(svgInspectorState.getValue().hiddenBadges).toEqual(['db']);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show the badge for this binding on the canvas' }));
+    expect(svgInspectorState.getValue().hiddenBadges).toEqual([]);
+  });
+
+  it('tells the canvas it is open, and stops highlighting and picking when it closes', () => {
     const { unmount } = renderEditor([{ target: 'checkout', fill: { fixed: 'red' } }]);
+    expect(svgInspectorState.getValue().editorOpen).toBe(true);
 
     act(() => updateSvgInspector({ highlight: 'checkout', focused: 'checkout', pick: 0 }));
     unmount();
 
-    expect(svgInspectorState.getValue()).toMatchObject({ highlight: undefined, focused: undefined, pick: undefined });
+    expect(svgInspectorState.getValue()).toMatchObject({
+      editorOpen: false,
+      highlight: undefined,
+      focused: undefined,
+      pick: undefined,
+    });
   });
 });

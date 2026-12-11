@@ -150,10 +150,68 @@ describe('SvgDisplay inspector', () => {
 
   beforeEach(() => {
     mockIsSvgElementEnabled.mockReturnValue(true);
+    act(() => updateSvgInspector({ editorOpen: true }));
   });
 
   afterEach(() => {
-    act(() => svgInspectorState.next({ showAllBadges: false }));
+    act(() => svgInspectorState.next({ editorOpen: false, canPick: false, showAllBadges: false, hiddenBadges: [] }));
+  });
+
+  const display = (isEditingEnabled: boolean) => (
+    <PanelContextRoot.Provider
+      value={
+        {
+          eventsScope: 'canvas-test',
+          eventBus: {},
+          instanceState: { scene: { isEditingEnabled, data: { series: [series] } } },
+        } as unknown as PanelContext
+      }
+    >
+      <SvgDisplay config={config} data={data} isSelected={true} />
+    </PanelContextRoot.Provider>
+  );
+
+  it('offers picking only while selected on an editable canvas, and cancels a pick when that ends', () => {
+    const { rerender } = render(display(true));
+    expect(svgInspectorState.getValue().canPick).toBe(true);
+
+    act(() => updateSvgInspector({ pick: 'new' }));
+    rerender(display(false));
+
+    expect(svgInspectorState.getValue()).toMatchObject({ canPick: false, pick: undefined });
+  });
+
+  it('shows bindings on the canvas with inline editing off, without offering picking', () => {
+    const { container, getByTestId } = render(display(false));
+
+    act(() => updateSvgInspector({ focused: 'checkout' }));
+
+    expect(highlighted(container)).toEqual(['checkout']);
+    expect(getByTestId('svg-binding-badges')).toHaveTextContent('Fill: latency (A) = 480 ms');
+    expect(svgInspectorState.getValue().canPick).toBe(false);
+  });
+
+  it('leaves out badges hidden from their binding card, but still highlights the shape', () => {
+    const { container, queryByTestId } = render(display(true));
+
+    act(() => updateSvgInspector({ focused: 'checkout', hiddenBadges: ['checkout'] }));
+
+    expect(highlighted(container)).toEqual(['checkout']);
+    expect(queryByTestId('svg-binding-badges')).toBeNull();
+
+    act(() => updateSvgInspector({ showAllBadges: true }));
+    const badges = queryByTestId('svg-binding-badges');
+    expect(badges).toHaveTextContent('Stroke');
+    expect(badges).not.toHaveTextContent('Fill');
+  });
+
+  it('shows nothing on the canvas once the bindings editor closes', () => {
+    const { container, queryByTestId } = render(display(true));
+
+    act(() => updateSvgInspector({ focused: 'checkout', editorOpen: false }));
+
+    expect(highlighted(container)).toEqual([]);
+    expect(queryByTestId('svg-binding-badges')).toBeNull();
   });
 
   it('highlights the shape of the binding being hovered or edited', () => {

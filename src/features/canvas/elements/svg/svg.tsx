@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { css, cx } from '@emotion/css';
-import { useId, useLayoutEffect, useMemo, useRef } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef } from 'react';
 import { useObservable } from 'react-use';
 
 import { type GrafanaTheme2 } from '@grafana/data';
@@ -14,7 +14,7 @@ import { type CanvasElementItem, type CanvasElementOptions, type CanvasElementPr
 import { type ElementState } from '../../runtime/element';
 
 import { applySvgBindings, type ResolvedSvgBinding } from './bindings';
-import { getActiveTarget, svgInspectorState } from './inspector';
+import { getActiveTarget, svgInspectorState, updateSvgInspector } from './inspector';
 import { getSvgInfo, prepareSvgMarkup, SCOPE_ATTR, SvgFit } from './sanitize';
 import { SvgBindingsEditor } from './SvgBindingsEditor';
 import { SvgContentEditor } from './SvgContentEditor';
@@ -83,8 +83,20 @@ function SvgDisplay({ data, config, isSelected }: CanvasElementProps<SvgConfig, 
     return applySvgBindings(containerRef.current, bindings, scopeId);
   }, [markup, bindings, scopeId]);
 
-  const inspecting = enabled && isEditing && Boolean(isSelected);
-  const pickRequest = inspecting ? inspector.pick : undefined;
+  // Bindings show on the selected element while its bindings editor is open. Picking also needs the
+  // canvas in editing mode, since only then does the element receive clicks.
+  const inspecting = enabled && Boolean(isSelected) && inspector.editorOpen;
+  const pickable = inspecting && isEditing;
+  const pickRequest = pickable ? inspector.pick : undefined;
+
+  useEffect(() => {
+    if (!pickable) {
+      return;
+    }
+    updateSvgInspector({ canPick: true });
+    return () => updateSvgInspector({ canPick: false, pick: undefined });
+  }, [pickable]);
+
   const hovered = useShapePicker(containerRef, scopeId, markup, pickRequest);
   const screenScale = useScreenScale(containerRef, inspecting);
   const activeTarget = inspecting ? getActiveTarget(inspector) : undefined;
@@ -95,9 +107,11 @@ function SvgDisplay({ data, config, isSelected }: CanvasElementProps<SvgConfig, 
     markup,
     pickRequest !== undefined ? (config?.bindings ?? []).flatMap((binding) => binding.target ?? []) : undefined
   );
-  const badgeBindings = inspector.showAllBadges
-    ? (config?.bindings ?? [])
-    : (config?.bindings ?? []).filter((binding) => activeTarget && binding.target === activeTarget);
+  const badgeBindings = (config?.bindings ?? []).filter(
+    (binding) =>
+      (inspector.showAllBadges || (activeTarget && binding.target === activeTarget)) &&
+      !(binding.target && inspector.hiddenBadges.includes(binding.target))
+  );
 
   if (!enabled) {
     return (

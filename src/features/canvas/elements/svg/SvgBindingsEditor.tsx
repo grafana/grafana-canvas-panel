@@ -29,7 +29,7 @@ import {
   getProcessedFrames,
   getPropertyLabel,
 } from './bindingStatus';
-import { type PickRequest, svgInspectorState, svgShapePicked, updateSvgInspector } from './inspector';
+import { getActiveTarget, type PickRequest, svgInspectorState, svgShapePicked, updateSvgInspector } from './inspector';
 import { getSvgInfo, type SvgTarget } from './sanitize';
 import { type SvgBindingConfig, type SvgData, type SvgEditorSettings } from './svg';
 
@@ -72,6 +72,19 @@ export function SvgBindingsEditor({ value, onChange, context, item }: Props) {
     onChange(bindings.filter((_, i) => i !== index));
   };
 
+  const toggleBadge = (target: string) => {
+    const { hiddenBadges } = svgInspectorState.getValue();
+    updateSvgInspector({
+      hiddenBadges: hiddenBadges.includes(target)
+        ? hiddenBadges.filter((hidden) => hidden !== target)
+        : [...hiddenBadges, target],
+    });
+  };
+
+  const pickUnavailable = inspector.canPick
+    ? undefined
+    : t('canvas.svg-element.pick-needs-editing', 'Turn on inline editing in the Canvas options to pick shapes');
+
   // The subscription outlives renders, so it reads the latest bindings through a ref.
   const latest = useRef({ bindings, onChange });
   useLayoutEffect(() => {
@@ -86,6 +99,7 @@ export function SvgBindingsEditor({ value, onChange, context, item }: Props) {
   const [pinned, setPinned] = useState<string>();
 
   useEffect(() => {
+    updateSvgInspector({ editorOpen: true });
     const subscription = svgShapePicked.subscribe(({ request, target }) => {
       if (!ownsPick.current) {
         return;
@@ -103,7 +117,13 @@ export function SvgBindingsEditor({ value, onChange, context, item }: Props) {
     });
     return () => {
       subscription.unsubscribe();
-      updateSvgInspector({ highlight: undefined, focused: undefined, pick: undefined });
+      updateSvgInspector({
+        editorOpen: false,
+        highlight: undefined,
+        focused: undefined,
+        pick: undefined,
+        hiddenBadges: [],
+      });
     };
   }, []);
 
@@ -195,7 +215,8 @@ export function SvgBindingsEditor({ value, onChange, context, item }: Props) {
             size="sm"
             variant={inspector.pick === 'new' ? 'primary' : 'secondary'}
             onClick={() => togglePick('new')}
-            disabled={!targetOptions.length}
+            disabled={!targetOptions.length || Boolean(pickUnavailable)}
+            tooltip={targetOptions.length ? pickUnavailable : undefined}
           >
             {t('canvas.svg-element.add-from-diagram', 'Pick from diagram')}
           </Button>
@@ -236,10 +257,19 @@ export function SvgBindingsEditor({ value, onChange, context, item }: Props) {
                   onChange={(option) => update(index, { target: option?.value })}
                 />
               </div>
+              {binding.target && (
+                <BadgeToggle
+                  hidden={inspector.hiddenBadges.includes(binding.target)}
+                  // Space is kept on other cards so the shape picker does not resize while hovering.
+                  visible={binding.target === getActiveTarget(inspector)}
+                  onToggle={() => toggleBadge(binding.target!)}
+                />
+              )}
               <IconButton
                 name="crosshair"
                 variant={inspector.pick === index ? 'primary' : 'secondary'}
-                tooltip={t('canvas.svg-element.pick-from-diagram', 'Pick the shape in the diagram')}
+                tooltip={pickUnavailable ?? t('canvas.svg-element.pick-from-diagram', 'Pick the shape in the diagram')}
+                disabled={Boolean(pickUnavailable)}
                 onClick={() => togglePick(index)}
               />
               <IconButton
@@ -296,6 +326,23 @@ function PickHint() {
     <Text variant="bodySmall" color="info">
       {t('canvas.svg-element.pick-hint', 'Click a shape in the diagram, or click anywhere else to cancel.')}
     </Text>
+  );
+}
+
+function BadgeToggle({ hidden, visible, onToggle }: { hidden: boolean; visible: boolean; onToggle: () => void }) {
+  const styles = useStyles2(getStyles);
+  return (
+    <span className={cx(!visible && styles.reserved)} aria-hidden={!visible}>
+      <IconButton
+        name={hidden ? 'eye-slash' : 'eye'}
+        tooltip={
+          hidden
+            ? t('canvas.svg-element.show-binding-badge', 'Show the badge for this binding on the canvas')
+            : t('canvas.svg-element.hide-binding-badge', 'Hide the badge for this binding on the canvas')
+        }
+        onClick={onToggle}
+      />
+    </span>
   );
 }
 
@@ -362,6 +409,9 @@ const getStyles = (theme: GrafanaTheme2) => ({
   grow: css({
     flexGrow: 1,
     minWidth: 0,
+  }),
+  reserved: css({
+    visibility: 'hidden',
   }),
   field: css({
     marginBottom: 0,

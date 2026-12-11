@@ -13,14 +13,25 @@ export interface SvgInspectorState {
   /** Shape under the pointer on the canvas while picking */
   hovered?: string;
   pick?: PickRequest;
+  /** A bindings editor is open, so the selected element shows its bindings on the canvas */
+  editorOpen: boolean;
+  /** The selected SVG element is on a canvas in editing mode, so it can report clicked shapes */
+  canPick: boolean;
   showAllBadges: boolean;
+  /** Targets whose badge was hidden from their binding card while the editor is open */
+  hiddenBadges: string[];
 }
 
 /**
  * Shared between the bindings editor in the options pane and the selected SVG element on the
  * canvas, which live in separate React trees. Only one element can be edited at a time.
  */
-export const svgInspectorState = new BehaviorSubject<SvgInspectorState>({ showAllBadges: false });
+export const svgInspectorState = new BehaviorSubject<SvgInspectorState>({
+  editorOpen: false,
+  canPick: false,
+  showAllBadges: false,
+  hiddenBadges: [],
+});
 
 /** The binding the user is working on in the bindings editor. */
 export function getActiveTarget(state: SvgInspectorState): string | undefined {
