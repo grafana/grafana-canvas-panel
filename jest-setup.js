@@ -24,14 +24,13 @@ global.MessageChannel = class {
 
 // jsdom 20 has no constructable stylesheets, so parse through a <style> element instead. Its CSS
 // parser is not a browser's (it rejects CSS escapes outright), so CSS escaping behavior is covered
-// by the Playwright tests rather than unit tests.
-if (typeof CSSStyleSheet.prototype.replaceSync !== 'function') {
-  CSSStyleSheet.prototype.replaceSync = function (text) {
-    const style = document.createElement('style');
-    style.textContent = text;
-    document.head.appendChild(style);
-    const rules = style.sheet ? Array.from(style.sheet.cssRules) : [];
-    style.remove();
-    Object.defineProperty(this, 'cssRules', { value: rules, configurable: true });
-  };
-}
+// by the Playwright tests rather than unit tests. Installed for every test file: the prototype is
+// shared across files in a worker, so a shim kept from an earlier file would use that file's document.
+CSSStyleSheet.prototype.replaceSync = function (text) {
+  const style = document.createElement('style');
+  style.textContent = text;
+  document.head.appendChild(style);
+  const rules = style.sheet ? Array.from(style.sheet.cssRules) : [];
+  style.remove();
+  Object.defineProperty(this, 'cssRules', { value: rules, configurable: true });
+};

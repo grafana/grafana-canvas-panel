@@ -69,7 +69,11 @@ describe('SvgContentEditor replacing a diagram', () => {
   }
 
   async function upload(svg: string) {
-    const input = document.querySelector('input[type="file"]') as HTMLInputElement;
+    const input = await waitFor(() => {
+      const found = document.querySelector<HTMLInputElement>('input[type="file"]');
+      expect(found).not.toBeNull();
+      return found!;
+    });
     await userEvent.upload(input, new File([svg], 'diagram.svg', { type: 'image/svg+xml' }));
   }
 
