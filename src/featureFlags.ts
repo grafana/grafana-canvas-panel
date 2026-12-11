@@ -12,6 +12,9 @@ export const OPEN_FEATURE_DOMAIN = pluginJson.id;
 export const PAN_ZOOM_FLAG = 'canvasPanelPanZoom';
 export const NESTING_FLAG = 'canvasPanelNesting';
 export const ACTIONS_AUTH_FLAG = 'vizActionsAuth';
+// Not registered in Grafana yet; enable with `canvas.svgElement = true` under [feature_toggles]
+// or localStorage `grafana.openfeature.canvas.svgElement = true`.
+export const SVG_ELEMENT_FLAG = 'canvas.svgElement';
 
 /**
  * Registers read-only proxies of Grafana's own providers under the plugin's
@@ -45,3 +48,6 @@ export const isNestingEnabled = (): boolean => getBooleanFlag(NESTING_FLAG, fals
 
 /** Authenticated actions through Infinity datasources. */
 export const isActionsAuthEnabled = (): boolean => getBooleanFlag(ACTIONS_AUTH_FLAG, false);
+
+/** SVG element type with draw.io import and shape bindings. */
+export const isSvgElementEnabled = (): boolean => getBooleanFlag(SVG_ELEMENT_FLAG, false);

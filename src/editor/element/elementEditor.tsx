@@ -96,7 +96,7 @@ export function getElementEditor(opts: CanvasEditorOptions): NestedPanelOptions<
           name: `Element ${Date.now()}.${Math.floor(Math.random() * 100)}`,
         };
       }
-      const ctx = { ...context, options: currentOptions };
+      const ctx = { ...context, options: currentOptions, element: opts.element };
 
       if (layer?.registerOptionsUI) {
         layer.registerOptionsUI(builder, ctx);
