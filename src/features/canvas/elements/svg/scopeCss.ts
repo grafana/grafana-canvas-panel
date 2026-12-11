@@ -70,7 +70,8 @@ function scopeRules(rules: CSSRule[], scope: string, renameId: IdRenamer): strin
         out.push(`${selectors.join(', ')}{${body}}`);
       }
     } else if (name === 'media' || name === 'supports') {
-      const condition = name === 'media' ? (rule as CSSMediaRule).media.mediaText : (rule as CSSSupportsRule).conditionText;
+      const condition =
+        name === 'media' ? (rule as CSSMediaRule).media.mediaText : (rule as CSSSupportsRule).conditionText;
       const inner = scopeRules(Array.from((rule as CSSGroupingRule).cssRules), scope, renameId);
       if (inner.length) {
         out.push(`@${name} ${condition}{${inner.join('\n')}}`);
@@ -101,8 +102,10 @@ function scopeDeclarations(style: CSSStyleDeclaration, renameId: IdRenamer): str
   return declarations.join(' ');
 }
 
-function loadsExternalResource(value: string): boolean {
-  if (REQUEST_FUNCTION.test(value)) {
+/** True when a CSS value could load anything other than a #fragment or data: URL. */
+export function loadsExternalResource(value: string): boolean {
+  // An escape can spell url( or image-set( so that no pattern here matches, e.g. u\72l(...).
+  if (value.includes('\\') || REQUEST_FUNCTION.test(value)) {
     return true;
   }
   for (const [, , target] of value.matchAll(URL_TOKEN)) {

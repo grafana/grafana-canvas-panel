@@ -1,7 +1,7 @@
 import { textUtil } from '@grafana/data';
 
 import { CELL_ID_ATTR, collectParts, normalizeText, readLabelText, tagName } from './parts';
-import { rewriteUrlRefs, scopeCss } from './scopeCss';
+import { loadsExternalResource, rewriteUrlRefs, scopeCss } from './scopeCss';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 export const SCOPE_ATTR = 'data-svg-scope';
@@ -15,6 +15,8 @@ const META_PREFIX = 'data-meta-';
 const NON_RENDERED_CONTAINERS = new Set(['defs', 'clippath', 'mask', 'pattern', 'marker', 'symbol', 'filter']);
 const DRAWIO_FO_WARNING = 'Text is not SVG - cannot display';
 const WHITESPACE_SENSITIVE = new Set(['text', 'tspan', 'textpath', 'style', 'title', 'desc', 'foreignobject']);
+// Attributes the browser fetches as soon as the element renders.
+const URL_ATTRS = new Set(['href', 'xlink:href', 'src', 'poster', 'background', 'data']);
 
 export enum SvgFit {
   Contain = 'contain',
@@ -200,6 +202,7 @@ export function prepareSvgMarkup(raw: string, scopeId: string, fit: SvgFit = Svg
 
   restoreForeignObjects(doc, root, foreignObjects);
   restoreLabelStyles(doc, root, labelStyles);
+  blockExternalLoads(root);
   removeDrawioTextWarning(root);
   scopeIds(root, scopeId, uses);
   hardenLinks(root);
@@ -281,6 +284,29 @@ function restoreForeignObjects(doc: Document, root: Element, stash: ForeignObjec
       fo.appendChild(doc.importNode(node, true));
     }
     placeholder.replaceWith(fo);
+  }
+}
+
+/**
+ * Removes attributes that would make the browser request something from outside the diagram: URLs
+ * other than #fragment and data: (link targets on <a> are kept, since they only load on click),
+ * srcset, and styles or presentation attributes whose url() points elsewhere.
+ */
+function blockExternalLoads(root: Element) {
+  for (const el of [root, ...Array.from(root.getElementsByTagName('*'))]) {
+    const isLink = tagName(el) === 'a';
+    for (const attr of Array.from(el.attributes)) {
+      const name = attr.name.toLowerCase();
+      const value = attr.value.trim();
+      const blocked = URL_ATTRS.has(name)
+        ? !(isLink && name.endsWith('href')) && !value.startsWith('#') && !/^data:/i.test(value)
+        : name === 'srcset' ||
+          (name === 'style' && loadsExternalResource(value)) ||
+          (!name.startsWith('data-') && value.includes('(') && loadsExternalResource(value));
+      if (blocked) {
+        el.removeAttribute(attr.name);
+      }
+    }
   }
 }
 

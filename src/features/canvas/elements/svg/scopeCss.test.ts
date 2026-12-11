@@ -1,4 +1,4 @@
-import { rewriteUrlRefs, scopeCss } from './scopeCss';
+import { loadsExternalResource, rewriteUrlRefs, scopeCss } from './scopeCss';
 
 const SCOPE = '[data-svg-scope="s1"]';
 const ids: Record<string, string> = { page: 's1-page', glow: 's1-glow' };
@@ -64,6 +64,26 @@ describe('scopeCss', () => {
     (css) => {
       jest.spyOn(console, 'error').mockImplementation(() => {});
       expect(scopeCss(css, SCOPE, renameId)).not.toMatch(/(^|\})\s*body/);
+    }
+  );
+});
+
+describe('loadsExternalResource', () => {
+  it.each([
+    'url(https://evil.example/a.png)',
+    `url('//evil.example/a.png')`,
+    'image-set("https://evil.example/a.png" 1x)',
+    'src("https://evil.example/f.woff2")',
+    // The escape spells url( for the browser but for no pattern.
+    'u\\72l(https://evil.example/a.png)',
+  ])('flags %s', (value) => {
+    expect(loadsExternalResource(value)).toBe(true);
+  });
+
+  it.each(['url(#glow)', `url("data:image/png;base64,AA")`, 'light-dark(#000, #fff)', 'rgb(0, 128, 0)'])(
+    'allows %s',
+    (value) => {
+      expect(loadsExternalResource(value)).toBe(false);
     }
   );
 });

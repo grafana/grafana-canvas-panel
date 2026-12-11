@@ -51,6 +51,45 @@ describe('prepareSvgMarkup security', () => {
     expect(markup).not.toMatch(/onload|<script/i);
   });
 
+  it('removes every reference that would request something from outside the diagram', () => {
+    const markup = prepareSvgMarkup(
+      `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+        <image class="a" href="https://evil.example/1.png"/>
+        <image class="b" xlink:href="https://evil.example/2.png"/>
+        <rect class="c" style="fill: url(https://evil.example/3.svg#p); stroke: red"/>
+        <rect class="d" style="background-image: url('https://evil.example/4.png')"/>
+        <rect class="e" fill="url(https://evil.example/5.svg#p)"/>
+        <foreignObject width="10" height="10"><div xmlns="http://www.w3.org/1999/xhtml">
+          <img class="f" src="https://evil.example/6.png" srcset="https://evil.example/7.png 2x"/>
+        </div></foreignObject>
+      </svg>`,
+      's1'
+    );
+
+    expect(markup).not.toContain('evil.example');
+    const container = render(markup);
+    expect(container.querySelectorAll('image')).toHaveLength(2);
+    expect(container.querySelector('.f')).not.toBeNull();
+  });
+
+  it('keeps data: images, internal references and link targets', () => {
+    const markup = prepareSvgMarkup(
+      `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+        <defs><linearGradient id="g"/></defs>
+        <image xlink:href="data:image/png;base64,AAAA"/>
+        <rect fill="url(#g)" style="stroke: light-dark(#000, #fff)"/>
+        <a xlink:href="https://grafana.com/docs"><text>Docs</text></a>
+      </svg>`,
+      's1'
+    );
+
+    const container = render(markup);
+    expect(container.querySelector('image')?.getAttribute('xlink:href')).toBe('data:image/png;base64,AAAA');
+    expect(container.querySelector('rect')?.getAttribute('fill')).toBe('url(#s1-g)');
+    expect(container.querySelector('rect')?.getAttribute('style')).toContain('light-dark');
+    expect(container.querySelector('a')?.getAttribute('xlink:href')).toBe('https://grafana.com/docs');
+  });
+
   it('keeps label CSS that uses characters escaped in markup, scoped like the rest of the diagram', () => {
     const markup = prepareSvgMarkup(
       `<svg xmlns="http://www.w3.org/2000/svg"><foreignObject width="10" height="10">
