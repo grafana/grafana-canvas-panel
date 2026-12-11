@@ -65,11 +65,16 @@ export function SvgBindingsEditor({ value, onChange, context, item }: Props) {
     onChange(bindings.map((binding, i) => (i === index ? { ...binding, ...patch } : binding)));
   };
 
+  // A pick remembers a list position, so anything that shifts the list cancels it.
   const remove = (index: number) => {
-    if (bindings[index]?.target === inspector.focused) {
-      updateSvgInspector({ focused: undefined, highlight: undefined });
-    }
+    const clearFocus = bindings[index]?.target === inspector.focused;
+    updateSvgInspector({ pick: undefined, ...(clearFocus && { focused: undefined, highlight: undefined }) });
     onChange(bindings.filter((_, i) => i !== index));
+  };
+
+  const add = () => {
+    updateSvgInspector({ pick: undefined });
+    onChange([{}, ...bindings]);
   };
 
   const toggleBadge = (target: string) => {
@@ -220,13 +225,7 @@ export function SvgBindingsEditor({ value, onChange, context, item }: Props) {
           >
             {t('canvas.svg-element.add-from-diagram', 'Pick from diagram')}
           </Button>
-          <Button
-            icon="plus"
-            size="sm"
-            variant="secondary"
-            onClick={() => onChange([{}, ...bindings])}
-            disabled={!content}
-          >
+          <Button icon="plus" size="sm" variant="secondary" onClick={add} disabled={!content}>
             {t('canvas.svg-element.add-binding', 'Add shape binding')}
           </Button>
         </Stack>

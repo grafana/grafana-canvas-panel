@@ -222,6 +222,21 @@ describe('SvgBindingsEditor', () => {
     expect(retarget).toBeDisabled();
   });
 
+  it.each([
+    ['adding a binding', 'Add shape binding'],
+    ['removing a binding', 'Remove binding'],
+  ])('cancels a pick when %s shifts the list', (_, buttonName) => {
+    renderEditor([
+      { target: 'checkout', fill: { fixed: 'red' } },
+      { target: 'db', fill: { fixed: 'blue' } },
+    ]);
+
+    act(() => updateSvgInspector({ pick: 1 }));
+    fireEvent.click(screen.getAllByRole('button', { name: buttonName })[0]);
+
+    expect(svgInspectorState.getValue().pick).toBeUndefined();
+  });
+
   it('clears the active binding, highlight and pick when clicking outside the editor', () => {
     renderEditor([{ target: 'checkout', fill: { fixed: 'red' } }]);
 
