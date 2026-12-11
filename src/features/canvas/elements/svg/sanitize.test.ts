@@ -51,6 +51,20 @@ describe('prepareSvgMarkup security', () => {
     expect(markup).not.toMatch(/onload|<script/i);
   });
 
+  it('keeps label CSS that uses characters escaped in markup, scoped like the rest of the diagram', () => {
+    const markup = prepareSvgMarkup(
+      `<svg xmlns="http://www.w3.org/2000/svg"><foreignObject width="10" height="10">
+        <div xmlns="http://www.w3.org/1999/xhtml"><style>.pa &gt; .ch { color: red }</style><div class="pa"><span class="ch">x</span></div></div>
+      </foreignObject></svg>`,
+      's1'
+    );
+
+    const container = render(markup);
+    expect(container.querySelector('foreignObject style')).toBeNull();
+    const css = Array.from(container.querySelectorAll('style'), (style) => style.textContent).join('\n');
+    expect(css).toContain('[data-svg-scope="s1"] .pa > .ch{color: red;}');
+  });
+
   it('only restores <use> elements that point inside the diagram', () => {
     const markup = prepareSvgMarkup(
       `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">

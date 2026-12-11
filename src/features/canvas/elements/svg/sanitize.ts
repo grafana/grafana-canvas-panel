@@ -188,7 +188,8 @@ export function prepareSvgMarkup(raw: string, scopeId: string, fit: SvgFit = Svg
   const size = readIntrinsicSize(source);
   const foreignObjects: ForeignObjectStash[] = [];
   const uses: UseStash[] = [];
-  extractUnsupportedElements(source, foreignObjects, uses);
+  const labelStyles: string[] = [];
+  extractUnsupportedElements(source, foreignObjects, uses, labelStyles);
 
   const sanitized = textUtil.sanitizeSVGContent(new XMLSerializer().serializeToString(source));
   const doc = new DOMParser().parseFromString(sanitized, 'text/html');
@@ -198,6 +199,7 @@ export function prepareSvgMarkup(raw: string, scopeId: string, fit: SvgFit = Svg
   }
 
   restoreForeignObjects(doc, root, foreignObjects);
+  restoreLabelStyles(doc, root, labelStyles);
   removeDrawioTextWarning(root);
   scopeIds(root, scopeId, uses);
   hardenLinks(root);
@@ -206,7 +208,12 @@ export function prepareSvgMarkup(raw: string, scopeId: string, fit: SvgFit = Svg
   return new XMLSerializer().serializeToString(root);
 }
 
-function extractUnsupportedElements(source: Element, foreignObjects: ForeignObjectStash[], uses: UseStash[]) {
+function extractUnsupportedElements(
+  source: Element,
+  foreignObjects: ForeignObjectStash[],
+  uses: UseStash[],
+  labelStyles: string[]
+) {
   const doc = source.ownerDocument;
   const serializer = new XMLSerializer();
   const all = Array.from(source.getElementsByTagName('*'));
@@ -214,6 +221,12 @@ function extractUnsupportedElements(source: Element, foreignObjects: ForeignObje
   for (const el of all) {
     const tag = tagName(el);
     if (tag === 'foreignobject') {
+      // A <style> in a label is HTML raw text, where the &gt; that serializing writes for `>` is
+      // never decoded again, so its CSS is moved out and restored as an SVG <style>.
+      for (const style of Array.from(el.getElementsByTagName('style'))) {
+        labelStyles.push(style.textContent ?? '');
+        style.remove();
+      }
       const html = Array.from(el.childNodes)
         .map((node) => serializer.serializeToString(node))
         .join('');
@@ -268,6 +281,15 @@ function restoreForeignObjects(doc: Document, root: Element, stash: ForeignObjec
       fo.appendChild(doc.importNode(node, true));
     }
     placeholder.replaceWith(fo);
+  }
+}
+
+/** The CSS is only ever set as text, and scopeIds replaces it with scoped CSS like any other <style>. */
+function restoreLabelStyles(doc: Document, root: Element, labelStyles: string[]) {
+  for (const css of labelStyles) {
+    const style = doc.createElementNS(SVG_NS, 'style');
+    style.textContent = css;
+    root.appendChild(style);
   }
 }
 
