@@ -76,6 +76,7 @@ jobs:
       # head commit SHA for non-release references and leaves release references
       # (e.g. main at a tagged version) with the exact plugin.json version.
       docs-only: ${{ fromJSON(github.event.inputs.docs-only) }}
+      github-draft-release: false
       scopes: universal
       # Only fan out to Grafana Cloud from main. Dispatching a PR branch to dev
       # publishes to the catalog for stack overrides without deploying it everywhere.
