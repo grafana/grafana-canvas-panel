@@ -7,6 +7,7 @@ import { type GrafanaTheme2, type StandardEditorProps, type StandardEditorsRegis
 import { t } from '@grafana/i18n';
 import { type ColorDimensionConfig, type TextDimensionConfig } from '@grafana/schema';
 import {
+  Box,
   Button,
   Combobox,
   type ComboboxOption,
@@ -247,7 +248,7 @@ export function SvgBindingsEditor({ value, onChange, context, item }: Props) {
             onMouseDown={() => updateSvgInspector({ focused: binding.target })}
           >
             <Stack direction="row" alignItems="center" gap={1}>
-              <div className={styles.grow}>
+              <Box grow={1} minWidth={0}>
                 <Combobox
                   options={targetOptions}
                   value={binding.target ?? null}
@@ -255,7 +256,7 @@ export function SvgBindingsEditor({ value, onChange, context, item }: Props) {
                   createCustomValue
                   onChange={(option) => update(index, { target: option?.value })}
                 />
-              </div>
+              </Box>
               {binding.target && (
                 <BadgeToggle
                   hidden={inspector.hiddenBadges.includes(binding.target)}
@@ -352,7 +353,7 @@ function BindingStatusSummary({ status }: { status: BindingStatus }) {
   return (
     <div className={styles.status} data-testid="svg-binding-status">
       {status.properties.map(({ property, source, fixed }) => (
-        <div key={property} className={styles.statusLine}>
+        <Stack key={property} alignItems="center" gap={0.5}>
           {property !== 'text' && (
             <span
               className={styles.dot}
@@ -365,13 +366,13 @@ function BindingStatusSummary({ status }: { status: BindingStatus }) {
               ? describeSource(source)
               : t('canvas.svg-element.fixed-value', '{{value}} (fixed)', { value: fixed })}
           </span>
-        </div>
+        </Stack>
       ))}
       {status.problems.map((problem) => (
-        <div key={problem} className={cx(styles.statusLine, styles.missing)}>
-          <Icon name="exclamation-triangle" size="xs" />
-          {problem}
-        </div>
+        <Stack key={problem} alignItems="center" gap={0.5}>
+          <Icon name="exclamation-triangle" size="xs" className={styles.missing} />
+          <span className={styles.missing}>{problem}</span>
+        </Stack>
       ))}
     </div>
   );
@@ -405,10 +406,6 @@ const getStyles = (theme: GrafanaTheme2) => ({
   picking: css({
     borderColor: theme.colors.primary.main,
   }),
-  grow: css({
-    flexGrow: 1,
-    minWidth: 0,
-  }),
   reserved: css({
     visibility: 'hidden',
   }),
@@ -420,11 +417,6 @@ const getStyles = (theme: GrafanaTheme2) => ({
     marginTop: theme.spacing(1),
     fontSize: theme.typography.bodySmall.fontSize,
     color: theme.colors.text.secondary,
-  }),
-  statusLine: css({
-    display: 'flex',
-    alignItems: 'center',
-    gap: theme.spacing(0.5),
   }),
   statusLabel: css({
     color: theme.colors.text.primary,

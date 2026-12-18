@@ -6,7 +6,7 @@ import { useObservable } from 'react-use';
 import { type GrafanaTheme2 } from '@grafana/data';
 import { t } from '@grafana/i18n';
 import { type ColorDimensionConfig, type TextDimensionConfig, TextDimensionMode } from '@grafana/schema';
-import { usePanelContext, useStyles2, useTheme2 } from '@grafana/ui';
+import { Box, usePanelContext, useStyles2, useTheme2 } from '@grafana/ui';
 import { isSvgElementEnabled } from '../../../../featureFlags';
 import { type DimensionContext } from '../../../dimensions/context';
 
@@ -134,7 +134,7 @@ function SvgDisplay({ data, config, isSelected }: CanvasElementProps<SvgConfig, 
 
   const picking = pickRequest !== undefined;
   return (
-    <div className={styles.wrapper}>
+    <Box position="relative" width="100%" height="100%">
       <div
         ref={containerRef}
         className={cx(styles.container, picking && styles.picking)}
@@ -160,16 +160,11 @@ function SvgDisplay({ data, config, isSelected }: CanvasElementProps<SvgConfig, 
           scale={screenScale.element}
         />
       )}
-    </div>
+    </Box>
   );
 }
 
 const getStyles = (theme: GrafanaTheme2) => ({
-  wrapper: css({
-    position: 'relative',
-    width: '100%',
-    height: '100%',
-  }),
   container: css({
     width: '100%',
     height: '100%',

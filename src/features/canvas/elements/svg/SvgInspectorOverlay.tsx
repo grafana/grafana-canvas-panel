@@ -3,7 +3,7 @@ import { css, cx } from '@emotion/css';
 import { type RefObject, useEffect, useLayoutEffect, useState } from 'react';
 
 import { type DataFrame, type GrafanaTheme2 } from '@grafana/data';
-import { useStyles2, useTheme2 } from '@grafana/ui';
+import { Stack, useStyles2, useTheme2 } from '@grafana/ui';
 
 import { findTarget, findTextHolder } from './bindings';
 import { describeSource, getBindingStatus, getPropertyLabel } from './bindingStatus';
@@ -234,7 +234,7 @@ export function BindingBadges({ containerRef, scopeId, markup, bindings, targets
             style={{ ...position, transform: scale === 1 ? undefined : `scale(${scale})` }}
           >
             {status.properties.map(({ property, source, fixed }) => (
-              <div key={property} className={styles.line}>
+              <Stack key={property} alignItems="center" gap={0.5}>
                 {property !== 'text' && (
                   <span
                     className={styles.dot}
@@ -242,7 +242,7 @@ export function BindingBadges({ containerRef, scopeId, markup, bindings, targets
                   />
                 )}
                 {getPropertyLabel(property)}: {source ? describeSource(source) : fixed}
-              </div>
+              </Stack>
             ))}
           </div>
         );
@@ -305,11 +305,6 @@ const getStyles = (theme: GrafanaTheme2) => ({
   }),
   problem: css({
     borderColor: theme.colors.error.border,
-  }),
-  line: css({
-    display: 'flex',
-    alignItems: 'center',
-    gap: theme.spacing(0.5),
   }),
   dot: css({
     display: 'inline-block',
