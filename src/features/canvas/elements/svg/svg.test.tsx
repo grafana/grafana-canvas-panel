@@ -1,4 +1,4 @@
-import { act, fireEvent, render } from '@testing-library/react';
+import { act, fireEvent, render, renderHook } from '@testing-library/react';
 import { readFileSync } from 'fs';
 import { join } from 'path';
 import * as React from 'react';
@@ -14,6 +14,7 @@ import {
 } from '@grafana/data';
 import { type ColorDimensionConfig, type TextDimensionConfig, TextDimensionMode } from '@grafana/schema';
 import { type PanelContext, PanelContextRoot } from '@grafana/ui';
+import { Subject } from 'rxjs';
 
 jest.mock('@grafana/runtime', () => ({
   ...jest.requireActual('@grafana/runtime'),
@@ -33,7 +34,7 @@ import { getTextDimension } from '../../../dimensions/text';
 import { svgInspectorState, svgShapePicked, updateSvgInspector } from './inspector';
 import { prepareSvgMarkup, SvgFit } from './sanitize';
 import { type SvgConfig, type SvgData, svgItem } from './svg';
-import { BindingBadges, measureScreenScale } from './SvgInspectorOverlay';
+import { BindingBadges, measureScreenScale, useScreenScale } from './SvgInspectorOverlay';
 
 const drawioSample = readFileSync(join(__dirname, 'testdata', 'drawio-sample.svg'), 'utf8');
 const SvgDisplay = svgItem.display;
@@ -171,6 +172,55 @@ describe('measureScreenScale', () => {
 
   it('assumes no scaling before the element is laid out', () => {
     expect(measureScreenScale(null)).toEqual({ element: 1, diagram: 1 });
+  });
+});
+
+describe('useScreenScale', () => {
+  let frames: FrameRequestCallback[] = [];
+  const runFrames = () => act(() => frames.splice(0).forEach((frame) => frame(0)));
+
+  beforeEach(() => {
+    frames = [];
+    jest.spyOn(window, 'requestAnimationFrame').mockImplementation((frame) => frames.push(frame));
+    jest.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  function diagramAtZoom() {
+    const container = document.createElement('div');
+    let zoom = 1;
+    Object.defineProperty(container, 'offsetWidth', { value: 200 });
+    container.getBoundingClientRect = () => ({ width: 200 * zoom, height: 100 * zoom }) as DOMRect;
+    return { ref: { current: container }, setZoom: (next: number) => (zoom = next) };
+  }
+
+  it('does not measure while no overlay is shown', () => {
+    const { ref } = diagramAtZoom();
+    renderHook(() => useScreenScale(ref, false, { zoomed: new Subject(), markup: '' }));
+
+    expect(frames).toHaveLength(0);
+  });
+
+  it('measures once, then only again when the canvas zooms, once per frame', () => {
+    const { ref, setZoom } = diagramAtZoom();
+    const zoomed = new Subject<void>();
+    const { result } = renderHook(() => useScreenScale(ref, true, { zoomed, markup: '' }));
+
+    runFrames();
+    expect(result.current.element).toBe(1);
+    expect(frames).toHaveLength(0);
+
+    setZoom(2);
+    zoomed.next();
+    zoomed.next();
+    expect(frames).toHaveLength(1);
+
+    runFrames();
+    expect(result.current.element).toBe(0.5);
+    expect(frames).toHaveLength(0);
   });
 });
 

@@ -98,9 +98,9 @@ function SvgDisplay({ data, config, isSelected }: CanvasElementProps<SvgConfig, 
   }, [pickable]);
 
   const hovered = useShapePicker(containerRef, scopeId, markup, pickRequest);
-  const screenScale = useScreenScale(containerRef, inspecting);
   const activeTarget = inspecting ? getActiveTarget(inspector) : undefined;
-  useShapeHighlight(containerRef, scopeId, markup, inspecting ? (hovered ?? activeTarget) : undefined);
+  const highlighted = inspecting ? (hovered ?? activeTarget) : undefined;
+  useShapeHighlight(containerRef, scopeId, markup, highlighted);
   useBoundMarkers(
     containerRef,
     scopeId,
@@ -112,6 +112,10 @@ function SvgDisplay({ data, config, isSelected }: CanvasElementProps<SvgConfig, 
       (inspector.showAllBadges || (activeTarget && binding.target === activeTarget)) &&
       !(binding.target && inspector.hiddenBadges.includes(binding.target))
   );
+  // Badges, the highlight and the halos shown while picking are all sized for the screen.
+  const showsOverlay =
+    inspecting && (badgeBindings.length > 0 || highlighted !== undefined || pickRequest !== undefined);
+  const screenScale = useScreenScale(containerRef, showsOverlay, { zoomed: scene?.zoomed, markup });
 
   if (!enabled) {
     return (

@@ -1,6 +1,7 @@
 import * as React from 'react';
 import { css, cx } from '@emotion/css';
 import { type RefObject, useEffect, useLayoutEffect, useState } from 'react';
+import { type Observable } from 'rxjs';
 
 import { type DataFrame, type GrafanaTheme2 } from '@grafana/data';
 import { Stack, useStyles2, useTheme2 } from '@grafana/ui';
@@ -123,9 +124,14 @@ const UNSCALED: ScreenScale = { element: 1, diagram: 1 };
 
 /**
  * Canvas pan and zoom (and diagrams fitted to a smaller element) scale everything inside the element.
- * Zooming changes a transform, not the layout, so no resize event fires; poll while inspecting.
+ * Zooming changes a transform, not the layout, so no resize event fires and the canvas reports zoom
+ * changes separately. Measures only while active, at most once per frame.
  */
-export function useScreenScale(ref: RefObject<HTMLDivElement | null>, active: boolean): ScreenScale {
+export function useScreenScale(
+  ref: RefObject<HTMLDivElement | null>,
+  active: boolean,
+  { zoomed, markup }: { zoomed?: Observable<unknown>; markup: string }
+): ScreenScale {
   const [scale, setScale] = useState<ScreenScale>(UNSCALED);
 
   useEffect(() => {
@@ -133,14 +139,33 @@ export function useScreenScale(ref: RefObject<HTMLDivElement | null>, active: bo
       return;
     }
     let frame = 0;
-    const tick = () => {
+    const measure = () => {
+      frame = 0;
       const next = measureScreenScale(ref.current);
       setScale((prev) => (changed(prev.element, next.element) || changed(prev.diagram, next.diagram) ? next : prev));
-      frame = requestAnimationFrame(tick);
     };
-    tick();
-    return () => cancelAnimationFrame(frame);
-  }, [ref, active]);
+    const schedule = () => {
+      frame ||= requestAnimationFrame(measure);
+    };
+    schedule();
+
+    const resizes = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(schedule);
+    const container = ref.current;
+    if (resizes && container) {
+      resizes.observe(container);
+      const svg = container.querySelector('svg');
+      if (svg) {
+        resizes.observe(svg);
+      }
+    }
+    const subscription = zoomed?.subscribe(schedule);
+
+    return () => {
+      cancelAnimationFrame(frame);
+      resizes?.disconnect();
+      subscription?.unsubscribe();
+    };
+  }, [ref, active, zoomed, markup]);
 
   return active ? scale : UNSCALED;
 }

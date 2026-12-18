@@ -556,6 +556,7 @@ export const initMoveable = (destroySelecto = false, allowChanges = true, scene:
       if (!scene.editModeEnabled.getValue() && scene.shouldPanZoom && scene.infiniteViewer) {
         scene.infiniteViewer.setZoom(1);
         scene.infiniteViewer.scrollTo(0, 0);
+        scene.zoomed.next();
       }
     });
 
@@ -580,6 +581,7 @@ export const initMoveable = (destroySelecto = false, allowChanges = true, scene:
 
       scene.scrollLeft = scene.infiniteViewer!.getScrollLeft();
       scene.scrollTop = scene.infiniteViewer!.getScrollTop();
+      scene.zoomed.next();
     });
   }
 };
