@@ -1,6 +1,6 @@
 import { textUtil } from '@grafana/data';
 
-import { CELL_ID_ATTR, collectParts, normalizeText, readLabelText, tagName } from './parts';
+import { CELL_ID_ATTR, collectParts, normalizeText, readLabelText, scopedId, tagName } from './parts';
 import { loadsExternalResource, rewriteUrlRefs, scopeCss } from './scopeCss';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -113,14 +113,24 @@ export function readSvgInfo(raw: string): SvgInfo {
   return { ...readIntrinsicSize(root), isDrawio, targets };
 }
 
-let lastInfo: { raw: string; info: SvgInfo } | undefined;
+// Bounded because every markup edit adds an entry, and each key can be a diagram of up to 1 MB.
+const INFO_CACHE_SIZE = 8;
+const infoCache = new Map<string, SvgInfo>();
 
 /** readSvgInfo for callers that run on every data refresh; parsing large diagrams is not free. */
 export function getSvgInfo(raw: string): SvgInfo {
-  if (lastInfo?.raw !== raw) {
-    lastInfo = { raw, info: readSvgInfo(raw) };
+  let info = infoCache.get(raw);
+  if (info) {
+    // Refresh the entry so diagrams in use are evicted last.
+    infoCache.delete(raw);
+  } else {
+    info = readSvgInfo(raw);
+    if (infoCache.size >= INFO_CACHE_SIZE) {
+      infoCache.delete(infoCache.keys().next().value!);
+    }
   }
-  return lastInfo.info;
+  infoCache.set(raw, info);
+  return info;
 }
 
 /**
@@ -341,7 +351,7 @@ function scopeIds(root: Element, scopeId: string, uses: UseStash[]) {
   const ids = new Map<string, string>();
   for (const el of Array.from(root.querySelectorAll('[id]'))) {
     const id = el.getAttribute('id')!;
-    const scoped = `${scopeId}-${id}`;
+    const scoped = scopedId(scopeId, id);
     ids.set(id, scoped);
     el.setAttribute('id', scoped);
   }

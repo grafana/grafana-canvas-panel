@@ -3,7 +3,16 @@ import { readFileSync } from 'fs';
 import { join } from 'path';
 import * as React from 'react';
 
-import { createTheme, FieldType, getDisplayProcessor, toDataFrame } from '@grafana/data';
+import {
+  createTheme,
+  FieldColorModeId,
+  FieldType,
+  getDisplayProcessor,
+  ThemeContext,
+  ThresholdsMode,
+  toDataFrame,
+} from '@grafana/data';
+import { type ColorDimensionConfig, type TextDimensionConfig, TextDimensionMode } from '@grafana/schema';
 import { type PanelContext, PanelContextRoot } from '@grafana/ui';
 
 jest.mock('@grafana/runtime', () => ({
@@ -16,6 +25,10 @@ jest.mock('../../../../featureFlags', () => ({
   ...jest.requireActual('../../../../featureFlags'),
   isSvgElementEnabled: () => mockIsSvgElementEnabled(),
 }));
+
+import { getColorDimension } from '../../../dimensions/color';
+import { type DimensionContext } from '../../../dimensions/context';
+import { getTextDimension } from '../../../dimensions/text';
 
 import { svgInspectorState, svgShapePicked, updateSvgInspector } from './inspector';
 import { prepareSvgMarkup, SvgFit } from './sanitize';
@@ -73,9 +86,61 @@ describe('SvgDisplay', () => {
     expect(container.querySelector('[data-cell-id="checkout"] foreignObject b')?.textContent).toBe('service');
   });
 
-  it('follows the Grafana theme for draw.io adaptive colors', () => {
-    const { container } = render(<SvgDisplay config={{}} data={data} />);
-    expect((container.querySelector('[data-svg-scope]') as HTMLElement).style.colorScheme).toBe('dark');
+  it('follows the Grafana theme for draw.io adaptive colors, including after a theme change', () => {
+    const withTheme = (mode: 'dark' | 'light') => (
+      <ThemeContext.Provider value={createTheme({ colors: { mode } })}>
+        <SvgDisplay config={{}} data={data} />
+      </ThemeContext.Provider>
+    );
+    const scheme = () => (container.querySelector('[data-svg-scope]') as HTMLElement).style.colorScheme;
+
+    const { container, rerender } = render(withTheme('dark'));
+    expect(scheme()).toBe('dark');
+
+    rerender(withTheme('light'));
+    expect(scheme()).toBe('light');
+  });
+
+  it('renders field-driven text and colors resolved by prepareData', () => {
+    const theme = createTheme();
+    const frame = toDataFrame({
+      fields: [
+        {
+          name: 'latency',
+          type: FieldType.number,
+          values: [480],
+          config: {
+            unit: 'ms',
+            color: { mode: FieldColorModeId.Thresholds },
+            thresholds: { mode: ThresholdsMode.Absolute, steps: [{ value: -Infinity, color: 'orange' }] },
+          },
+        },
+      ],
+    });
+    frame.fields[0].display = getDisplayProcessor({ field: frame.fields[0], theme });
+    const ctx = {
+      getColor: (color: ColorDimensionConfig) => getColorDimension(frame, color, theme),
+      getText: (text: TextDimensionConfig) => getTextDimension(frame, text),
+    } as unknown as DimensionContext;
+    const config: SvgConfig = {
+      content: { mode: TextDimensionMode.Fixed, fixed: drawioSample },
+      bindings: [
+        {
+          target: 'checkout',
+          text: { mode: TextDimensionMode.Field, field: 'latency', fixed: '' },
+          fill: { field: 'latency', fixed: '' },
+          stroke: { fixed: 'blue' },
+        },
+      ],
+    };
+
+    const prepared = svgItem.prepareData!(ctx, { type: 'svg', name: 'diagram', config });
+    const { container } = render(<SvgDisplay config={config} data={prepared} />);
+
+    expect(checkoutLabel(container)).toBe('480 ms');
+    const shape = container.querySelector('[data-cell-id="checkout"] rect') as SVGElement;
+    expect(shape.style.getPropertyValue('fill')).toBe(theme.visualization.getColorByName('orange'));
+    expect(shape.style.getPropertyValue('stroke')).toBe(theme.visualization.getColorByName('blue'));
   });
 });
 

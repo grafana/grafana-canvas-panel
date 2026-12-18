@@ -2,6 +2,7 @@ import { readFileSync } from 'fs';
 import { join } from 'path';
 
 import { applySvgBindings } from './bindings';
+import { resolvePickTarget } from './inspector';
 import { prepareSvgMarkup } from './sanitize';
 
 const drawioSample = readFileSync(join(__dirname, 'testdata', 'drawio-sample.svg'), 'utf8');
@@ -123,6 +124,27 @@ describe('applySvgBindings', () => {
     applySvgBindings(container, [{ target: 'tank', fill: 'green' }], 's1');
 
     expect((container.querySelector('#s1-tank') as SVGElement).style.getPropertyValue('fill')).toBe('green');
+  });
+
+  it('keeps two diagrams that reuse an id apart', () => {
+    const raw = '<svg xmlns="http://www.w3.org/2000/svg"><rect id="pump" width="10" height="10"/></svg>';
+    const first = document.createElement('div');
+    first.innerHTML = prepareSvgMarkup(raw, 's1');
+    const second = document.createElement('div');
+    second.innerHTML = prepareSvgMarkup(raw, 's2');
+    document.body.append(first, second);
+
+    const firstPump = first.querySelector('rect') as SVGElement;
+    const secondPump = second.querySelector('rect') as SVGElement;
+    expect(firstPump.id).not.toBe(secondPump.id);
+    expect(resolvePickTarget(firstPump, first, 's1')).toBe('pump');
+
+    applySvgBindings(first, [{ target: 'pump', fill: 'red' }], 's1');
+
+    expect(firstPump.style.getPropertyValue('fill')).toBe('red');
+    expect(secondPump.style.getPropertyValue('fill')).toBe('');
+    first.remove();
+    second.remove();
   });
 
   it('ignores targets that are not in the diagram', () => {

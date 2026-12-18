@@ -1,7 +1,7 @@
 import { readFileSync } from 'fs';
 import { join } from 'path';
 
-import { prepareSvgMarkup, readSvgInfo, slimSvg, SvgFit } from './sanitize';
+import { getSvgInfo, prepareSvgMarkup, readSvgInfo, slimSvg, SvgFit } from './sanitize';
 
 const drawioSample = readFileSync(join(__dirname, 'testdata', 'drawio-sample.svg'), 'utf8');
 
@@ -49,6 +49,29 @@ describe('prepareSvgMarkup security', () => {
     );
 
     expect(markup).not.toMatch(/onload|<script/i);
+  });
+
+  // Labels are serialized as XML and parsed again as HTML, which is where mutation XSS comes from.
+  it.each([
+    ['noscript', '<noscript><p title="&lt;/noscript&gt;&lt;img src=x onerror=alert(1)&gt;">x</p></noscript>'],
+    ['title', '<title>&lt;/title&gt;&lt;img src=x onerror=alert(1)&gt;</title>'],
+    ['textarea', '<textarea>&lt;/textarea&gt;&lt;img src=x onerror=alert(1)&gt;</textarea>'],
+    ['style', '<style>&lt;/style&gt;&lt;img src=x onerror=alert(1)&gt;</style>'],
+    ['a comment', '<!--</div><img src="x" onerror="alert(1)"/>-->'],
+  ])('does not let markup hidden in a label %s come alive', (_, label) => {
+    const markup = prepareSvgMarkup(
+      `<svg xmlns="http://www.w3.org/2000/svg"><foreignObject width="10" height="10">
+        <div xmlns="http://www.w3.org/1999/xhtml">${label}</div>
+      </foreignObject></svg>`,
+      's1'
+    );
+
+    const container = render(markup);
+    expect(container.querySelector('foreignObject div')).not.toBeNull();
+    const elements = Array.from(container.querySelectorAll('*'));
+    expect(elements.filter((el) => /^(script|img|iframe|object|embed)$/i.test(el.tagName))).toEqual([]);
+    const attributes = elements.flatMap((el) => Array.from(el.attributes));
+    expect(attributes.filter((attr) => /^on/i.test(attr.name) || /javascript:/i.test(attr.value))).toEqual([]);
   });
 
   it('removes every reference that would request something from outside the diagram', () => {
@@ -233,6 +256,17 @@ describe('readSvgInfo', () => {
       { id: 'pump', label: 'Pump 1' },
       { id: 'tank', label: '' },
     ]);
+  });
+});
+
+describe('getSvgInfo', () => {
+  it('keeps the info of several diagrams instead of re-reading them in turn', () => {
+    const plain = '<svg xmlns="http://www.w3.org/2000/svg"><rect id="a"/></svg>';
+    const first = getSvgInfo(drawioSample);
+    const second = getSvgInfo(plain);
+
+    expect(getSvgInfo(drawioSample)).toBe(first);
+    expect(getSvgInfo(plain)).toBe(second);
   });
 });
 

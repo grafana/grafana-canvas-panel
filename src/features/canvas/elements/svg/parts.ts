@@ -11,6 +11,20 @@ export interface SvgParts {
   labels: Element[];
 }
 
+/**
+ * Element IDs in a rendered diagram are prefixed with its element's scope, so diagrams on one
+ * dashboard that reuse an ID don't collide. Bindings store the original ID.
+ */
+export function scopedId(scopeId: string, id: string): string {
+  return `${scopeId}-${id}`;
+}
+
+/** The original ID for a rendered ID, or undefined if the ID is not from this scope. */
+export function unscopedId(scopeId: string, id: string): string | undefined {
+  const prefix = scopedId(scopeId, '');
+  return id.startsWith(prefix) ? id.slice(prefix.length) : undefined;
+}
+
 export function tagName(el: Element): string {
   return el.localName.toLowerCase();
 }

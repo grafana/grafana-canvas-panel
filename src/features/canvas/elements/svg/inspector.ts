@@ -1,6 +1,6 @@
 import { BehaviorSubject, Subject } from 'rxjs';
 
-import { CELL_ID_ATTR, collectParts, tagName } from './parts';
+import { CELL_ID_ATTR, collectParts, tagName, unscopedId } from './parts';
 
 /** A binding index to retarget, or 'new' to add a binding for the picked shape */
 export type PickRequest = number | 'new';
@@ -49,14 +49,13 @@ export function updateSvgInspector(patch: Partial<SvgInspectorState>) {
  * that draws something of its own. Root and layer cells only contain other cells, so they are skipped.
  */
 export function resolvePickTarget(node: Element | null, container: Element, scopeId: string): string | undefined {
-  const prefix = `${scopeId}-`;
   for (let el = node; el && el !== container; el = el.parentElement) {
     if (tagName(el) === 'svg') {
       continue;
     }
     const cellId = el.getAttribute(CELL_ID_ATTR);
     const id = el.getAttribute('id');
-    const candidate = cellId ?? (id?.startsWith(prefix) ? id.slice(prefix.length) : undefined);
+    const candidate = cellId ?? (id ? unscopedId(scopeId, id) : undefined);
     if (candidate === undefined) {
       continue;
     }

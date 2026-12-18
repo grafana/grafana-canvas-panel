@@ -1,4 +1,4 @@
-import { CELL_ID_ATTR, collectParts, findByAttribute, primaryLabels, tagName } from './parts';
+import { CELL_ID_ATTR, collectParts, findByAttribute, primaryLabels, scopedId, tagName } from './parts';
 import { loadsExternalResource } from './scopeCss';
 
 export interface ResolvedSvgBinding {
@@ -55,7 +55,7 @@ export function applySvgBindings(container: Element, bindings: ResolvedSvgBindin
 export function findTarget(container: Element, target: string, scopeId: string): Element | undefined {
   return (
     findByAttribute(container, CELL_ID_ATTR, target) ??
-    findByAttribute(container, 'id', `${scopeId}-${target}`) ??
+    findByAttribute(container, 'id', scopedId(scopeId, target)) ??
     findByAttribute(container, 'id', target)
   );
 }
