@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { css } from '@emotion/css';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 import {
   type FieldNamePickerConfigSettings,
@@ -32,14 +32,7 @@ import { prepareSvgImport, resizeElementToSvg } from './importSvg';
 import { buildMarkupDecorations } from './markupDecorations';
 import { getSvgInfo, type SvgInfo, type SvgTarget } from './sanitize';
 import { type SvgBindingConfig, type SvgEditorSettings } from './svg';
-import {
-  checkSvgSize,
-  describeFileTooLarge,
-  describeSizeProblem,
-  formatBytes,
-  SVG_MAX_FILE_BYTES,
-  type SvgSizeReport,
-} from './svgSize';
+import { checkSvgSize, describeSizeProblem, formatBytes, SVG_MAX_FILE_BYTES, type SvgSizeReport } from './svgSize';
 
 const dummyFieldSettings = {
   settings: {},
@@ -105,15 +98,6 @@ export function SvgContentEditor({ value, onChange, context, item }: Props) {
     saveContent(result.content);
   };
 
-  const onFileRejected = useCallback((rejections: Array<{ file: File }>) => {
-    const file = rejections[0]?.file;
-    setError(
-      file && file.size > SVG_MAX_FILE_BYTES
-        ? describeFileTooLarge(file.size)
-        : t('canvas.svg-element.invalid-file', 'That file is not a valid SVG.')
-    );
-  }, []);
-
   const onMarkupBlur = (next: string) => {
     if (next === fixed) {
       return;
@@ -165,8 +149,8 @@ export function SvgContentEditor({ value, onChange, context, item }: Props) {
             options={{
               accept: { 'image/svg+xml': ['.svg'] },
               multiple: false,
+              // The dropzone shows its own error for files it rejects.
               maxSize: SVG_MAX_FILE_BYTES,
-              onDropRejected: onFileRejected,
             }}
             fileListRenderer={() => null}
           >

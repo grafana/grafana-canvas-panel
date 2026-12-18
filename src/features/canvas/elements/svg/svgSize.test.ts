@@ -37,17 +37,20 @@ describe('checkSvgSize', () => {
 });
 
 describe('describeSizeProblem', () => {
-  it('suggests turning off embedding when embedded images are most of the file', () => {
+  it('suggests smaller images and no embedded fonts when they are most of the file', () => {
     const message = describeSizeProblem(checkSvgSize(svgOfSize(SVG_WARN_BYTES + KB, { embedded: true })));
 
-    expect(message).toContain('"Embed Images" and "Embed Fonts" turned off');
+    expect(message).toContain('Use fewer or smaller images');
+    expect(message).toContain('"Embed Fonts" turned off');
+    // Outside images are blocked, so turning off "Embed Images" would leave them blank.
+    expect(message).not.toContain('Embed Images');
   });
 
   it('does not blame embedded images when there are none', () => {
     const message = describeSizeProblem(checkSvgSize(svgOfSize(SVG_WARN_BYTES + KB)));
 
     expect(message).toContain('slow dashboards down');
-    expect(message).not.toContain('Embed Images');
+    expect(message).not.toContain('images');
   });
 });
 

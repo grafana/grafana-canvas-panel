@@ -11,9 +11,10 @@ export const SVG_MAX_BYTES = 1024 * 1024;
 
 /**
  * Files above this size are not read at all. It is larger than SVG_MAX_BYTES because draw.io
- * exports often shrink a lot once the embedded diagram is removed.
+ * exports often shrink a lot once the embedded diagram is removed. Decimal, because the upload
+ * dropzone reports its limit in decimal units.
  */
-export const SVG_MAX_FILE_BYTES = 10 * 1024 * 1024;
+export const SVG_MAX_FILE_BYTES = 10_000_000;
 
 export type SvgSizeLevel = 'ok' | 'warn' | 'blocked';
 
@@ -67,14 +68,7 @@ export function describeSizeProblem(report: SvgSizeReport): string {
   }
   return `${message} ${t(
     'canvas.svg-element.size-embedded',
-    'Embedded images and fonts make up {{embedded}}. In draw.io, export with "Embed Images" and "Embed Fonts" turned off.',
+    'Embedded images and fonts make up {{embedded}}. Use fewer or smaller images, and export from draw.io with "Embed Fonts" turned off, since diagram fonts are not loaded.',
     { embedded: formatBytes(report.embeddedBytes) }
   )}`;
-}
-
-export function describeFileTooLarge(bytes: number): string {
-  return t('canvas.svg-element.file-too-large', 'This file is {{size}}. SVG files over {{limit}} are not imported.', {
-    size: formatBytes(bytes),
-    limit: formatBytes(SVG_MAX_FILE_BYTES),
-  });
 }

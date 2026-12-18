@@ -128,7 +128,7 @@ describe('SvgContentEditor size checks', () => {
   it('warns when the saved SVG is large and points at embedded images', () => {
     renderEditor(svgWithEmbeddedImage(SVG_WARN_BYTES));
 
-    expect(screen.getByRole('alert')).toHaveTextContent(/slow dashboards down.*"Embed Images"/);
+    expect(screen.getByRole('alert')).toHaveTextContent(/slow dashboards down.*fewer or smaller images/);
   });
 
   it('flags saved content that is over the limit', () => {
