@@ -16,6 +16,12 @@ jest.mock('@grafana/runtime', () => {
   };
 });
 
+const mockIsSvgElementEnabled = jest.fn(() => false);
+jest.mock('./featureFlags', () => ({
+  ...jest.requireActual('./featureFlags'),
+  isSvgElementEnabled: () => mockIsSvgElementEnabled(),
+}));
+
 describe('canvas utils - data transformations', () => {
   let getElementTypesOptions: typeof UtilsModule.getElementTypesOptions;
   let getElementTypes: typeof UtilsModule.getElementTypes;
@@ -61,6 +67,25 @@ describe('canvas utils - data transformations', () => {
 
       expect(result.current.length).toBe(1);
       expect(result.current[0].value).toBe('text');
+    });
+
+    it.each([
+      [false, false],
+      [true, true],
+    ])('should only offer the SVG element when its feature flag is on (flag %s)', (enabled, offered) => {
+      mockIsSvgElementEnabled.mockReturnValue(enabled);
+
+      const values = getElementTypes(true, undefined).options.map((option) => option.value);
+
+      expect(values.includes('svg')).toBe(offered);
+    });
+
+    it('should keep showing the SVG element type for an existing SVG element when the flag is off', () => {
+      mockIsSvgElementEnabled.mockReturnValue(false);
+
+      const result = getElementTypes(false, 'svg');
+
+      expect(result.current.map((option) => option.value)).toEqual(['svg']);
     });
   });
 
@@ -117,6 +142,18 @@ describe('canvas utils - data transformations', () => {
       const alphaOpt = result.options.find((o) => o.value === 'alpha');
       expect(alphaOpt).toBeDefined();
       expect(alphaOpt?.label).toContain('(Alpha)');
+    });
+
+    it('should leave out items whose isEnabled returns false', () => {
+      const items: CanvasElementItem[] = [
+        { id: 'on', name: 'On', description: 'on', isEnabled: () => true } as CanvasElementItem,
+        { id: 'off', name: 'Off', description: 'off', isEnabled: () => false } as CanvasElementItem,
+        { id: 'default', name: 'Default', description: 'default' } as CanvasElementItem,
+      ];
+
+      const result = getElementTypesOptions(items, undefined);
+
+      expect(result.options.map((o) => o.value)).toEqual(['on', 'default']);
     });
   });
 

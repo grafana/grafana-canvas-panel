@@ -57,6 +57,7 @@ export class Scene {
   styles = getStyles();
   readonly selection = new ReplaySubject<ElementState[]>(1);
   readonly moved = new Subject<number>(); // called after resize/drag for editor updates
+  readonly zoomed = new Subject<void>(); // called when pan/zoom changes the viewport scale
   readonly byName = new Map<string, ElementState>();
 
   root: RootElement;
@@ -371,6 +372,7 @@ export class Scene {
       const { scale, centerX, centerY } = dimentions;
       infiniteViewer.setZoom(scale);
       infiniteViewer.scrollTo(centerX, centerY);
+      scene.zoomed.next();
     }
   };
 

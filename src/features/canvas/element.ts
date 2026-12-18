@@ -97,6 +97,9 @@ export interface CanvasElementItem<TConfig = any, TData = any> extends RegistryI
   /** If item has an edit mode */
   hasEditMode?: boolean;
 
+  /** Hides the item from element type pickers when it returns false, e.g. behind a feature flag */
+  isEnabled?: () => boolean;
+
   /** Optional config to customize what standard element editor options are available for the item */
   standardEditorConfig?: StandardEditorConfig;
 
