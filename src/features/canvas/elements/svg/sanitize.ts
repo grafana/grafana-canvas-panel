@@ -15,6 +15,8 @@ const META_PREFIX = 'data-meta-';
 const NON_RENDERED_CONTAINERS = new Set(['defs', 'clippath', 'mask', 'pattern', 'marker', 'symbol', 'filter']);
 const DRAWIO_FO_WARNING = 'Text is not SVG - cannot display';
 const WHITESPACE_SENSITIVE = new Set(['text', 'tspan', 'textpath', 'style', 'title', 'desc', 'foreignobject']);
+// requiredFeatures is left out: browsers treat it as always passing.
+const SWITCH_CONDITIONS = ['systemLanguage', 'requiredExtensions'];
 // Attributes the browser fetches as soon as the element renders.
 const URL_ATTRS = new Set(['href', 'xlink:href', 'src', 'poster', 'background', 'data']);
 
@@ -151,12 +153,14 @@ export function slimSvg(raw: string): string {
  * draw.io puts each HTML label in a <switch> with a fallback for viewers without foreignObject
  * support: plain <text>, or in recent versions a PNG of the label (several KB each). Browsers always
  * render the foreignObject, so the fallbacks and the global "Text is not SVG" notice are never seen.
+ * A <switch> shows only its first child whose conditions pass, so only branches after a leading
+ * unconditional foreignObject are unreachable; other switches, e.g. per-language text, are kept.
  */
 function removeLabelFallbacks(root: Element) {
   for (const sw of Array.from(root.getElementsByTagName('*')).filter((el) => tagName(el) === 'switch')) {
-    const children = Array.from(sw.children);
-    if (children.some((child) => tagName(child) === 'foreignobject')) {
-      children.filter((child) => tagName(child) !== 'foreignobject').forEach((child) => child.remove());
+    const [first, ...rest] = Array.from(sw.children);
+    if (first && tagName(first) === 'foreignobject' && !SWITCH_CONDITIONS.some((attr) => first.hasAttribute(attr))) {
+      rest.forEach((child) => child.remove());
     } else if (normalizeText(sw.textContent ?? '') === DRAWIO_FO_WARNING) {
       sw.remove();
     }

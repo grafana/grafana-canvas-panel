@@ -262,6 +262,21 @@ describe('slimSvg', () => {
     expect(slim).toContain('<b>x</b> <i>y</i>');
   });
 
+  it('drops label fallbacks after a draw.io foreignObject but keeps switch branches that can still show', () => {
+    const fo = '<foreignObject><div xmlns="http://www.w3.org/1999/xhtml">Label</div></foreignObject>';
+    const slim = slimSvg(
+      `<svg xmlns="http://www.w3.org/2000/svg">
+        <switch>${fo}<text>Label fallback</text></switch>
+        <switch><text systemLanguage="fr">Bonjour</text>${fo}</switch>
+        <switch><foreignObject systemLanguage="de"><div xmlns="http://www.w3.org/1999/xhtml">Hallo</div></foreignObject><text>Hello</text></switch>
+      </svg>`
+    );
+
+    expect(slim).not.toContain('Label fallback');
+    expect(slim).toContain('Bonjour');
+    expect(slim).toContain('Hello');
+  });
+
   it('returns input it cannot parse unchanged', () => {
     expect(slimSvg('not svg')).toBe('not svg');
   });
