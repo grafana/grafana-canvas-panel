@@ -214,7 +214,7 @@ export function SvgBindingsEditor({ value, onChange, context, item }: Props) {
           </Stack>
         )}
 
-        <Stack direction="row" gap={1}>
+        <Stack direction="row" gap={1} wrap="wrap">
           <Button
             icon="crosshair"
             size="sm"
