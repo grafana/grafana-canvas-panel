@@ -1,7 +1,7 @@
 import { readFileSync } from 'fs';
 import { join } from 'path';
 
-import { applySvgBindings } from './bindings';
+import { applySvgBindings, indexTargets } from './bindings';
 import { resolvePickTarget } from './inspector';
 import { prepareSvgMarkup } from './sanitize';
 
@@ -152,5 +152,23 @@ describe('applySvgBindings', () => {
     const before = container.innerHTML;
     applySvgBindings(container, [{ target: 'missing', fill: 'red', text: 'x' }], 's1');
     expect(container.innerHTML).toBe(before);
+  });
+});
+
+describe('indexTargets', () => {
+  it('prefers cell IDs, then scoped IDs, then raw IDs, and the first element for duplicate IDs', () => {
+    const container = document.createElement('div');
+    container.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg">
+      <g data-cell-id="a" id="cell-a"/><rect id="s1-a"/>
+      <rect id="b"/><rect id="s1-b"/>
+      <rect id="dup" class="first"/><rect id="dup" class="second"/>
+    </svg>`;
+
+    const find = indexTargets(container, 's1');
+
+    expect(find('a')?.id).toBe('cell-a');
+    expect(find('b')?.id).toBe('s1-b');
+    expect(find('dup')?.getAttribute('class')).toBe('first');
+    expect(find('missing')).toBeUndefined();
   });
 });

@@ -86,10 +86,3 @@ export function readLabelText(parts: SvgParts): string {
 export function normalizeText(text: string): string {
   return text.replace(/\s+/g, ' ').trim();
 }
-
-export function findByAttribute(root: Element, attr: string, value: string): Element | undefined {
-  if (root.getAttribute(attr) === value) {
-    return root;
-  }
-  return Array.from(root.querySelectorAll(`[${attr}]`)).find((el) => el.getAttribute(attr) === value);
-}

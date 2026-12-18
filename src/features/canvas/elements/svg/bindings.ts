@@ -1,4 +1,4 @@
-import { CELL_ID_ATTR, collectParts, findByAttribute, primaryLabels, scopedId, tagName } from './parts';
+import { CELL_ID_ATTR, collectParts, primaryLabels, scopedId, tagName } from './parts';
 import { loadsExternalResource } from './scopeCss';
 
 export interface ResolvedSvgBinding {
@@ -17,9 +17,10 @@ type Restore = () => void;
  */
 export function applySvgBindings(container: Element, bindings: ResolvedSvgBinding[], scopeId: string): Restore {
   const restores: Restore[] = [];
+  const findTargetIn = indexTargets(container, scopeId);
 
   for (const binding of bindings) {
-    const target = findTarget(container, binding.target, scopeId);
+    const target = findTargetIn(binding.target);
     if (!target) {
       continue;
     }
@@ -52,12 +53,31 @@ export function applySvgBindings(container: Element, bindings: ResolvedSvgBindin
   };
 }
 
+export type TargetLookup = (target: string) => Element | undefined;
+
+/**
+ * Indexes a diagram's draw.io cell IDs and element IDs in one pass, for looking up many binding
+ * targets. A target resolves to a cell ID first, then a scoped ID, then a raw ID; with duplicate
+ * IDs, the first element in document order wins.
+ */
+export function indexTargets(container: Element, scopeId: string): TargetLookup {
+  const cells = new Map<string, Element>();
+  const ids = new Map<string, Element>();
+  for (const el of [container, ...Array.from(container.querySelectorAll(`[${CELL_ID_ATTR}], [id]`))]) {
+    const cellId = el.getAttribute(CELL_ID_ATTR);
+    if (cellId !== null && !cells.has(cellId)) {
+      cells.set(cellId, el);
+    }
+    const id = el.getAttribute('id');
+    if (id !== null && !ids.has(id)) {
+      ids.set(id, el);
+    }
+  }
+  return (target) => cells.get(target) ?? ids.get(scopedId(scopeId, target)) ?? ids.get(target);
+}
+
 export function findTarget(container: Element, target: string, scopeId: string): Element | undefined {
-  return (
-    findByAttribute(container, CELL_ID_ATTR, target) ??
-    findByAttribute(container, 'id', scopedId(scopeId, target)) ??
-    findByAttribute(container, 'id', target)
-  );
+  return indexTargets(container, scopeId)(target);
 }
 
 /** Shapes drawn without a fill (edges) or stroke should keep it that way. */

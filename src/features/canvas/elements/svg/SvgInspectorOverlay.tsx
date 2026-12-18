@@ -5,7 +5,7 @@ import { type RefObject, useEffect, useLayoutEffect, useState } from 'react';
 import { type DataFrame, type GrafanaTheme2 } from '@grafana/data';
 import { Stack, useStyles2, useTheme2 } from '@grafana/ui';
 
-import { findTarget, findTextHolder } from './bindings';
+import { findTarget, findTextHolder, indexTargets } from './bindings';
 import { describeSource, getBindingStatus, getPropertyLabel } from './bindingStatus';
 import {
   type PickRequest,
@@ -256,8 +256,9 @@ function measureTargets(container: HTMLElement, scopeId: string, targets: string
   // The canvas can be zoomed with a transform; badges are positioned in unscaled element pixels.
   const scale = box.width ? container.offsetWidth / box.width : 1;
   const positions: Positions = {};
+  const findTargetIn = indexTargets(container, scopeId);
   for (const target of targets) {
-    const node = target ? findTarget(container, target, scopeId) : undefined;
+    const node = target ? findTargetIn(target) : undefined;
     const rect = node && targetRect(node);
     if (rect) {
       positions[target] = { left: (rect.left - box.left) * scale, top: (rect.top - box.top) * scale };
