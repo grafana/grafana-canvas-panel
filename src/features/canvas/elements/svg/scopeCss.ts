@@ -4,6 +4,7 @@ type IdRenamer = (id: string) => string | undefined;
 const URL_REF = /url\(\s*(['"]?)#([\w.:-]+)\1\s*\)/g;
 const URL_TOKEN = /url\(\s*(['"]?)(.*?)\1\s*\)/gi;
 const REQUEST_FUNCTION = /(?:image-set|src)\(/i;
+const ANIMATION_PROPERTY = /^(?:-webkit-)?animation(?:-name)?$/;
 
 /**
  * Restricts every selector in an inline SVG <style> to the given scope selector. Inline SVG
@@ -15,14 +16,40 @@ const REQUEST_FUNCTION = /(?:image-set|src)\(/i;
  * and declarations that load anything but a #fragment or data: URL. The result is parsed again and
  * discarded entirely if any rule ended up unscoped.
  */
-export function scopeCss(css: string, scope: string, renameId: IdRenamer): string {
+export function scopeCss(
+  css: string,
+  scope: string,
+  renameId: IdRenamer,
+  renameKeyframes: IdRenamer = () => undefined
+): string {
   const rules = parseRules(css);
   if (!rules) {
     return '';
   }
-  const scoped = scopeRules(rules, scope, renameId).join('\n');
+  const scoped = scopeRules(rules, scope, { renameId, renameKeyframes }).join('\n');
   const reparsed = parseRules(scoped);
   return reparsed && allScoped(reparsed, scope) ? scoped : '';
+}
+
+/** Names of the @keyframes a stylesheet defines, including inside @media and @supports. */
+export function findKeyframeNames(css: string): string[] {
+  const collect = (rules: CSSRule[]): string[] =>
+    rules.flatMap((rule) => {
+      const name = atRuleName(rule);
+      if (name === 'keyframes' || name === '-webkit-keyframes') {
+        return [(rule as CSSKeyframesRule).name];
+      }
+      return name === 'media' || name === 'supports' ? collect(Array.from((rule as CSSGroupingRule).cssRules)) : [];
+    });
+  return collect(parseRules(css) ?? []);
+}
+
+/**
+ * Renames keyframe references in an animation value. Only exact names the renamer knows are
+ * replaced, so timing keywords and keyframes the diagram does not define are left alone.
+ */
+export function renameAnimationNames(value: string, renameKeyframes: IdRenamer): string {
+  return value.replace(/-?[A-Za-z_][\w-]*/g, (name) => renameKeyframes(name) ?? name);
 }
 
 export function rewriteUrlRefs(value: string, renameId: IdRenamer): string {
@@ -53,7 +80,12 @@ function isStyleRule(rule: CSSRule): rule is CSSStyleRule {
   return 'selectorText' in rule && 'style' in rule;
 }
 
-function scopeRules(rules: CSSRule[], scope: string, renameId: IdRenamer): string[] {
+interface Renamers {
+  renameId: IdRenamer;
+  renameKeyframes: IdRenamer;
+}
+
+function scopeRules(rules: CSSRule[], scope: string, renamers: Renamers): string[] {
   const out: string[] = [];
   for (const rule of rules) {
     const name = atRuleName(rule);
@@ -64,15 +96,15 @@ function scopeRules(rules: CSSRule[], scope: string, renameId: IdRenamer): strin
       const selectors = splitTopLevel(rule.selectorText, ',')
         .map((selector) => selector.trim())
         .filter(Boolean)
-        .map((selector) => `${scope} ${renameSelectorIds(selector, renameId)}`);
-      const body = scopeDeclarations(rule.style, renameId);
+        .map((selector) => `${scope} ${renameSelectorIds(selector, renamers.renameId)}`);
+      const body = scopeDeclarations(rule.style, renamers);
       if (selectors.length && body) {
         out.push(`${selectors.join(', ')}{${body}}`);
       }
     } else if (name === 'media' || name === 'supports') {
       const condition =
         name === 'media' ? (rule as CSSMediaRule).media.mediaText : (rule as CSSSupportsRule).conditionText;
-      const inner = scopeRules(Array.from((rule as CSSGroupingRule).cssRules), scope, renameId);
+      const inner = scopeRules(Array.from((rule as CSSGroupingRule).cssRules), scope, renamers);
       if (inner.length) {
         out.push(`@${name} ${condition}{${inner.join('\n')}}`);
       }
@@ -80,15 +112,16 @@ function scopeRules(rules: CSSRule[], scope: string, renameId: IdRenamer): strin
       const keyframes = rule as CSSKeyframesRule;
       const frames = Array.from(keyframes.cssRules).map((frame) => {
         const { keyText, style } = frame as CSSKeyframeRule;
-        return `${keyText}{${scopeDeclarations(style, renameId)}}`;
+        return `${keyText}{${scopeDeclarations(style, renamers)}}`;
       });
-      out.push(`@${name} ${CSS.escape(keyframes.name)}{${frames.join('')}}`);
+      const keyframesName = renamers.renameKeyframes(keyframes.name) ?? keyframes.name;
+      out.push(`@${name} ${CSS.escape(keyframesName)}{${frames.join('')}}`);
     }
   }
   return out;
 }
 
-function scopeDeclarations(style: CSSStyleDeclaration, renameId: IdRenamer): string {
+function scopeDeclarations(style: CSSStyleDeclaration, { renameId, renameKeyframes }: Renamers): string {
   const declarations: string[] = [];
   for (let i = 0; i < style.length; i++) {
     const property = style[i];
@@ -97,7 +130,10 @@ function scopeDeclarations(style: CSSStyleDeclaration, renameId: IdRenamer): str
       continue;
     }
     const important = style.getPropertyPriority(property) ? ' !important' : '';
-    declarations.push(`${property}: ${rewriteUrlRefs(value, renameId)}${important};`);
+    const scoped = ANIMATION_PROPERTY.test(property)
+      ? renameAnimationNames(value, renameKeyframes)
+      : rewriteUrlRefs(value, renameId);
+    declarations.push(`${property}: ${scoped}${important};`);
   }
   return declarations.join(' ');
 }

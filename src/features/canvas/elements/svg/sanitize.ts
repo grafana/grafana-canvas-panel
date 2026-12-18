@@ -1,7 +1,7 @@
 import { textUtil } from '@grafana/data';
 
 import { CELL_ID_ATTR, collectParts, normalizeText, readLabelText, scopedId, tagName } from './parts';
-import { loadsExternalResource, rewriteUrlRefs, scopeCss } from './scopeCss';
+import { findKeyframeNames, loadsExternalResource, renameAnimationNames, rewriteUrlRefs, scopeCss } from './scopeCss';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 export const SCOPE_ATTR = 'data-svg-scope';
@@ -357,8 +357,16 @@ function scopeIds(root: Element, scopeId: string, uses: UseStash[]) {
   }
   const renameId = (id: string) => ids.get(id);
 
+  // Keyframe names are page-wide, so the ones a diagram defines are scoped like its IDs.
+  const styles = Array.from(root.querySelectorAll('style'));
+  const keyframes = new Set(styles.flatMap((style) => findKeyframeNames(style.textContent ?? '')));
+  const renameKeyframes = (name: string) => (keyframes.has(name) ? scopedId(scopeId, name) : undefined);
+
   for (const el of Array.from(root.getElementsByTagName('*'))) {
     for (const attr of Array.from(el.attributes)) {
+      if (attr.name === 'style' && keyframes.size) {
+        attr.value = renameAnimationNames(attr.value, renameKeyframes);
+      }
       if (attr.value.includes('url(')) {
         attr.value = rewriteUrlRefs(attr.value, renameId);
       } else if ((attr.localName === 'href' || attr.name === 'xlink:href') && attr.value.startsWith('#')) {
@@ -370,8 +378,8 @@ function scopeIds(root: Element, scopeId: string, uses: UseStash[]) {
     }
   }
 
-  for (const style of Array.from(root.querySelectorAll('style'))) {
-    style.textContent = scopeCss(style.textContent ?? '', `[${SCOPE_ATTR}="${scopeId}"]`, renameId);
+  for (const style of styles) {
+    style.textContent = scopeCss(style.textContent ?? '', `[${SCOPE_ATTR}="${scopeId}"]`, renameId, renameKeyframes);
   }
 
   const doc = root.ownerDocument;

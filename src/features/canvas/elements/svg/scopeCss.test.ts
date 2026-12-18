@@ -1,4 +1,4 @@
-import { loadsExternalResource, rewriteUrlRefs, scopeCss } from './scopeCss';
+import { findKeyframeNames, loadsExternalResource, renameAnimationNames, rewriteUrlRefs, scopeCss } from './scopeCss';
 
 const SCOPE = '[data-svg-scope="s1"]';
 const ids: Record<string, string> = { page: 's1-page', glow: 's1-glow' };
@@ -29,6 +29,18 @@ describe('scopeCss', () => {
     expect(scopeCss(css, SCOPE, renameId)).toBe(
       `@keyframes ge-flow{to{stroke-dashoffset: 0;}}\n@supports (color: light-dark(#000, #fff)){${SCOPE} text{color: light-dark(#000, #fff);}}`
     );
+  });
+
+  it('renames keyframes it is told about, and the animations that use them', () => {
+    const renameKeyframes = (name: string) => (name === 'pulse' ? 's1-pulse' : undefined);
+    const css =
+      '@keyframes pulse { to { opacity: 0; } } rect { animation-name: pulse; } text { animation-name: page-spin; }';
+
+    const scoped = scopeCss(css, SCOPE, renameId, renameKeyframes);
+
+    expect(scoped).toContain('@keyframes s1-pulse{');
+    expect(scoped).toContain(`${SCOPE} rect{animation-name: s1-pulse;}`);
+    expect(scoped).toContain(`${SCOPE} text{animation-name: page-spin;}`);
   });
 
   it('scopes rules nested in @media', () => {
@@ -66,6 +78,25 @@ describe('scopeCss', () => {
       expect(scopeCss(css, SCOPE, renameId)).not.toMatch(/(^|\})\s*body/);
     }
   );
+});
+
+describe('findKeyframeNames', () => {
+  it('finds keyframes at the top level and inside @media', () => {
+    expect(
+      findKeyframeNames(
+        '@keyframes a { to { opacity: 0 } } @media (min-width: 1px) { @keyframes b { to { opacity: 1 } } }'
+      )
+    ).toEqual(['a', 'b']);
+  });
+});
+
+describe('renameAnimationNames', () => {
+  it('renames only names the renamer knows, leaving timing keywords alone', () => {
+    const rename = (name: string) => (name === 'flow' ? 's1-flow' : undefined);
+    expect(renameAnimationNames('stroke: red; animation: 500ms linear 0s infinite flow', rename)).toBe(
+      'stroke: red; animation: 500ms linear 0s infinite s1-flow'
+    );
+  });
 });
 
 describe('loadsExternalResource', () => {

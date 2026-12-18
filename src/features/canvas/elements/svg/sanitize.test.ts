@@ -192,8 +192,25 @@ describe('prepareSvgMarkup with a draw.io export', () => {
     expect(markup).not.toMatch(/url\((&quot;|")?#dropShadow/);
   });
 
-  it('keeps the flow animation keyframes', () => {
-    expect(container.querySelector('style')?.textContent).toContain('@keyframes ge-flow-animation-Kq2pX8Lm');
+  it('keeps the flow animation, with its keyframes scoped and the connector pointing at them', () => {
+    const css = Array.from(container.querySelectorAll('style'), (style) => style.textContent).join('\n');
+    expect(css).toContain('@keyframes s1-ge-flow-animation-Kq2pX8Lm');
+    expect(container.querySelector('[style*="animation"]')?.getAttribute('style')).toContain(
+      's1-ge-flow-animation-Kq2pX8Lm'
+    );
+  });
+
+  it('gives two diagrams that define the same keyframes their own copy', () => {
+    const raw = `<svg xmlns="http://www.w3.org/2000/svg"><style>@keyframes pulse { to { opacity: 0 } } rect { animation-name: pulse }</style>
+      <circle style="animation: 1s pulse"/><rect/></svg>`;
+    const first = render(prepareSvgMarkup(raw, 's1'));
+    const second = render(prepareSvgMarkup(raw, 's2'));
+
+    expect(first.querySelector('style')?.textContent).toContain('@keyframes s1-pulse');
+    expect(first.querySelector('style')?.textContent).toContain('animation-name: s1-pulse');
+    expect(first.querySelector('circle')?.getAttribute('style')).toBe('animation: 1s s1-pulse');
+    expect(second.querySelector('style')?.textContent).toContain('@keyframes s2-pulse');
+    expect(second.querySelector('circle')?.getAttribute('style')).toBe('animation: 1s s2-pulse');
   });
 
   it('keeps embedded images and opens links in a new tab', () => {
