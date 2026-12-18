@@ -54,6 +54,17 @@ describe('applySvgBindings', () => {
     style.remove();
   });
 
+  it('ignores bound colors that would load something from outside the diagram', () => {
+    const container = renderSvg(drawioSample);
+    applySvgBindings(
+      container,
+      [{ target: 'checkout', fill: 'url(https://evil.example/x.svg#p)', textColor: 'url(https://evil.example/t)' }],
+      's1'
+    );
+
+    expect(container.innerHTML).not.toContain('evil.example');
+  });
+
   it('colors edge strokes but skips the hidden hit-detection path', () => {
     const container = renderSvg(drawioSample);
     applySvgBindings(container, [{ target: 'Wq3kTz9-sLb1x-12', stroke: 'orange' }], 's1');

@@ -1,4 +1,5 @@
 import { CELL_ID_ATTR, collectParts, findByAttribute, primaryLabels, tagName } from './parts';
+import { loadsExternalResource } from './scopeCss';
 
 export interface ResolvedSvgBinding {
   target: string;
@@ -73,6 +74,10 @@ function hasPaint(el: Element, prop: 'fill' | 'stroke'): boolean {
 }
 
 function setStyle(el: Element, prop: string, value: string): Restore {
+  // Bound values come from the dashboard JSON or query data, and could point paint at a URL.
+  if (loadsExternalResource(value)) {
+    return () => {};
+  }
   const style = (el as SVGElement | HTMLElement).style;
   const previous = style.getPropertyValue(prop);
   const priority = style.getPropertyPriority(prop);
